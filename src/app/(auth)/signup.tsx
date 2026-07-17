@@ -7,9 +7,10 @@ import {
   ScrollView,
   TouchableOpacity,
   Image,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { useAuth } from "../../providers/AuthProvider";
 import { useTheme } from "../../providers/ThemeProvider";
 import { Text } from "../../shared/components/ui/Text";
@@ -20,6 +21,7 @@ import { registerForPushNotificationsAsync } from "../../services/notification/f
 export default function SignupScreen() {
   const { signup } = useAuth();
   const { colors, tokens } = useTheme();
+  const router = useRouter();
 
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -50,6 +52,13 @@ export default function SignupScreen() {
       // Attempt to register FCM token
       const fcmToken = await registerForPushNotificationsAsync() || "";
       await signup(username, email, password, fcmToken);
+
+      // Alert user of successful account creation and redirect to login page
+      Alert.alert(
+        "Account Created",
+        "Your account has been created successfully! Please sign in with your credentials.",
+        [{ text: "OK", onPress: () => router.replace("/(auth)/login" as any) }]
+      );
     } catch (e: any) {
       setErrorMsg(e.message || "Signup failed.");
     } finally {

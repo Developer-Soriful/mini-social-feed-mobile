@@ -16,6 +16,7 @@ import { useAuth } from "../../providers/AuthProvider";
 import { Text } from "../../shared/components/ui/Text";
 import { Button } from "../../shared/components/ui/Button";
 import { feedService } from "../../services/api/feedService";
+import { getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
 
 export default function CreatePostScreen() {
@@ -41,8 +42,7 @@ export default function CreatePostScreen() {
       setText("");
       router.replace("/(tabs)" as any);
     } catch (error: any) {
-      const message = error.response?.data?.message || "Failed to publish post.";
-      Alert.alert("Error", message);
+      Alert.alert("Error", getCleanErrorMessage(error));
     } finally {
       setLoading(false);
     }

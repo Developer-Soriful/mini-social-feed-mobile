@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   StatusBar,
+  Alert,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../../providers/AuthProvider";
@@ -19,6 +20,7 @@ import { Button } from "../../shared/components/ui/Button";
 import { Skeleton } from "../../shared/components/ui/Skeleton";
 import { Card } from "../../shared/components/ui/Card";
 import { feedService, Post, Comment } from "../../services/api/feedService";
+import { getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
 
 const getAvatarColor = (username: string) => {
@@ -76,7 +78,8 @@ export default function FeedScreen() {
         }
         setHasMore(data.posts.length === 10);
       } catch (error) {
-        console.error("Error fetching feed:", error);
+        console.warn("Error fetching feed:", error);
+        Alert.alert("Feed Error", getCleanErrorMessage(error));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -134,7 +137,8 @@ export default function FeedScreen() {
     try {
       await feedService.toggleLike(postId);
     } catch (error) {
-      console.error("Error liking post:", error);
+      console.warn("Error liking post:", error);
+      Alert.alert("Like Error", getCleanErrorMessage(error));
       // Revert optimistic update
       setPosts((prevPosts) =>
         prevPosts.map((post) => {
@@ -162,7 +166,8 @@ export default function FeedScreen() {
       const list = await feedService.getComments(post._id);
       setComments(list);
     } catch (e) {
-      console.error(e);
+      console.warn("Error fetching comments:", e);
+      Alert.alert("Comments Error", getCleanErrorMessage(e));
     } finally {
       setCommentsLoading(false);
     }
@@ -190,7 +195,8 @@ export default function FeedScreen() {
 
       setNewCommentText("");
     } catch (error) {
-      console.error("Error adding comment:", error);
+      console.warn("Error adding comment:", error);
+      Alert.alert("Comment Error", getCleanErrorMessage(error));
     } finally {
       setCommentSubmitting(false);
     }

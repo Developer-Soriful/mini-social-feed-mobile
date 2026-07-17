@@ -1,35 +1,51 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet, View, FlatList, TouchableOpacity, ActivityIndicator, ScrollView } from "react-native";
+import { StyleSheet, View, FlatList, TouchableOpacity, ActivityIndicator, ScrollView, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../../providers/AuthProvider";
 import { useTheme } from "../../providers/ThemeProvider";
 import { Text } from "../../shared/components/ui/Text";
 import { Card } from "../../shared/components/ui/Card";
+import { Skeleton } from "../../shared/components/ui/Skeleton";
 import { feedService, Post } from "../../services/api/feedService";
+import { apiClient, getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
 
 export default function ProfileScreen() {
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const { colors, tokens, isDark, toggleTheme } = useTheme();
 
+  const [profileData, setProfileData] = useState<any>(null);
+  const [profileLoading, setProfileLoading] = useState<boolean>(true);
   const [myPosts, setMyPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchMyPosts = async () => {
-      if (!user) return;
+    const fetchProfileAndPosts = async () => {
       try {
+        setProfileLoading(true);
         setLoading(true);
-        const data = await feedService.getFeed(1, 10, user.username);
-        setMyPosts(data.posts);
+        
+        // 1. Fetch user profile from live backend API
+        const profileRes = await apiClient.get("/users/profile");
+        const profile = profileRes.data.data;
+        setProfileData(profile);
+        setProfileLoading(false);
+
+        // 2. Fetch user's posts from live backend API using their profile username
+        if (profile?.username) {
+          const feedData = await feedService.getFeed(1, 10, profile.username);
+          setMyPosts(feedData.posts);
+        }
       } catch (error) {
-        console.error("Error fetching user posts:", error);
+        console.warn("Error loading profile or posts:", error);
+        Alert.alert("Profile Error", getCleanErrorMessage(error));
       } finally {
+        setProfileLoading(false);
         setLoading(false);
       }
     };
-    fetchMyPosts();
-  }, [user]);
+    fetchProfileAndPosts();
+  }, []);
 
   const renderPostItem = ({ item }: { item: Post }) => (
     <Card style={styles.activityCard} variant="outlined">
@@ -61,62 +77,96 @@ export default function ProfileScreen() {
       <ScrollView contentContainerStyle={styles.scrollContainer}>
 
         {/* LinkedIn Header Profile Card */}
-        <Card style={styles.profileHeaderCard} variant="outlined">
-          {/* Cover Photo Banner */}
-          <View style={[styles.coverBanner, { backgroundColor: colors.primary }]} />
+        {profileLoading ? (
+          <Card style={styles.profileHeaderCard} variant="outlined">
+            <View style={[styles.coverBanner, { backgroundColor: colors.border }]} />
+            <View style={styles.profileInfoContainer}>
+              <Skeleton 
+                height={80} 
+                width={80} 
+                borderRadius={40} 
+                style={{ 
+                  marginTop: -40, 
+                  marginBottom: 10, 
+                  borderWidth: 4, 
+                  borderColor: colors.surface 
+                }} 
+              />
+              <Skeleton height={24} width={150} style={{ marginBottom: 8 }} />
+              <Skeleton height={16} width={250} style={{ marginBottom: 6 }} />
+              <Skeleton height={14} width={180} style={{ marginBottom: 16 }} />
+              <View style={styles.actionRow}>
+                <Skeleton height={32} width={110} borderRadius={16} style={{ marginRight: 8 }} />
+                <Skeleton height={32} width={100} borderRadius={16} />
+              </View>
+            </View>
+          </Card>
+        ) : (
+          <Card style={styles.profileHeaderCard} variant="outlined">
+            {/* Cover Photo Banner */}
+            <View style={[styles.coverBanner, { backgroundColor: colors.primary }]} />
 
-          <View style={styles.profileInfoContainer}>
-            {/* Overlapping Avatar */}
-            <View style={[styles.avatarLarge, { borderColor: colors.surface }]}>
-              <Text variant="heading" weight="bold" style={styles.avatarText}>
-                {user?.username?.substring(0, 1).toUpperCase() || "U"}
+            <View style={styles.profileInfoContainer}>
+              {/* Overlapping Avatar */}
+              <View style={[styles.avatarLarge, { borderColor: colors.surface }]}>
+                <Text variant="heading" weight="bold" style={styles.avatarText}>
+                  {profileData?.username?.substring(0, 1).toUpperCase() || "U"}
+                </Text>
+              </View>
+
+              <Text variant="title" weight="bold" style={styles.fullName}>
+                @{profileData?.username || "guestuser"}
               </Text>
+              <Text variant="body" color="textSecondary" style={styles.headline}>
+                Software Enthusiast & Member of Mini Social Network
+              </Text>
+              <Text variant="caption" color="textDisabled" style={styles.location}>
+                San Francisco Bay Area • Contact info
+              </Text>
+
+              {/* LinkedIn style CTA Action Buttons */}
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={[styles.primaryCTA, { backgroundColor: colors.primary }]}
+                  onPress={toggleTheme}
+                >
+                  <Ionicons name={isDark ? "sunny-outline" : "moon-outline"} size={16} color="#FFFFFF" />
+                  <Text variant="caption" color="#FFFFFF" weight="bold" style={{ marginLeft: 6 }}>
+                    {isDark ? "Light Mode" : "Dark Mode"}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.secondaryCTA, { borderColor: colors.primary }]}
+                  onPress={logout}
+                >
+                  <Ionicons name="log-out-outline" size={16} color={colors.primary} />
+                  <Text variant="caption" color="primary" weight="bold" style={{ marginLeft: 6 }}>
+                    Sign Out
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
-
-            <Text variant="title" weight="bold" style={styles.fullName}>
-              @{user?.username || "guestuser"}
-            </Text>
-            <Text variant="body" color="textSecondary" style={styles.headline}>
-              Software Enthusiast & Member of Mini Social Network
-            </Text>
-            <Text variant="caption" color="textDisabled" style={styles.location}>
-              San Francisco Bay Area • Contact info
-            </Text>
-
-            {/* LinkedIn style CTA Action Buttons */}
-            <View style={styles.actionRow}>
-              <TouchableOpacity
-                style={[styles.primaryCTA, { backgroundColor: colors.primary }]}
-                onPress={toggleTheme}
-              >
-                <Ionicons name={isDark ? "sunny-outline" : "moon-outline"} size={16} color="#FFFFFF" />
-                <Text variant="caption" color="#FFFFFF" weight="bold" style={{ marginLeft: 6 }}>
-                  {isDark ? "Light Mode" : "Dark Mode"}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.secondaryCTA, { borderColor: colors.primary }]}
-                onPress={logout}
-              >
-                <Ionicons name="log-out-outline" size={16} color={colors.primary} />
-                <Text variant="caption" color="primary" weight="bold" style={{ marginLeft: 6 }}>
-                  Sign Out
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </Card>
+          </Card>
+        )}
 
         {/* LinkedIn-style About card */}
-        <Card style={styles.aboutCard} variant="outlined">
-          <Text variant="subheading" weight="bold" style={styles.cardTitle}>
-            About
-          </Text>
-          <Text variant="body" color="textSecondary" style={styles.aboutText}>
-            Passionate developer building responsive interfaces and clean modular services. Currently reviewing the Mini Social Feed App UI/UX layouts.
-          </Text>
-        </Card>
+        {profileLoading ? (
+          <Card style={styles.aboutCard} variant="outlined">
+            <Skeleton height={20} width={80} style={{ marginBottom: 12 }} />
+            <Skeleton height={16} style={{ marginBottom: 6 }} />
+            <Skeleton height={16} width="80%" />
+          </Card>
+        ) : (
+          <Card style={styles.aboutCard} variant="outlined">
+            <Text variant="subheading" weight="bold" style={styles.cardTitle}>
+              About
+            </Text>
+            <Text variant="body" color="textSecondary" style={styles.aboutText}>
+              Passionate developer building responsive interfaces and clean modular services. Currently reviewing the Mini Social Feed App UI/UX layouts.
+            </Text>
+          </Card>
+        )}
 
         {/* LinkedIn-style Activity Section */}
         <Card style={styles.activitySectionCard} variant="outlined">
@@ -128,7 +178,10 @@ export default function ProfileScreen() {
           </Text>
 
           {loading ? (
-            <ActivityIndicator size="small" color={colors.primary} style={{ margin: 16 }} />
+            <View>
+              <Skeleton height={80} style={{ marginBottom: 8, borderRadius: 6 }} />
+              <Skeleton height={80} style={{ marginBottom: 8, borderRadius: 6 }} />
+            </View>
           ) : (
             <FlatList
               data={myPosts}

@@ -1,6 +1,6 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect } from "react";
 import { storage } from "../utils/storage";
-import { apiClient, setLogoutCallback } from "../services/api/apiClient";
+import { apiClient, setLogoutCallback, getCleanErrorMessage } from "../services/api/apiClient";
 
 interface User {
   id: string;
@@ -70,45 +70,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(userData);
     } catch (error: any) {
       console.warn("Login request failed:", error);
-      let errorMsg = "Login failed. Please check your credentials.";
-      if (error.response?.data?.message) {
-        errorMsg = error.response.data.message;
-      } else if (error.message === "Network Error") {
-        errorMsg = "Cannot connect to the server. Ensure the backend is running and reachable on your network.";
-      } else if (error.message) {
-        errorMsg = error.message;
-      }
-      throw new Error(errorMsg);
+      throw new Error(getCleanErrorMessage(error));
     }
   };
 
   const signup = async (username: string, email: string, password: string, fcmToken?: string) => {
     try {
-      const response = await apiClient.post("/auth/signup", {
+      await apiClient.post("/auth/signup", {
         username,
         email,
         password,
         fcmToken,
       });
-
-      const { token: jwtToken, user: userData } = response.data.data;
-
-      await storage.setItem("auth_token", jwtToken);
-      await storage.setItem("auth_user", JSON.stringify(userData));
-
-      setToken(jwtToken);
-      setUser(userData);
+      // Do not save token or set user to state, ensuring they must login manually.
     } catch (error: any) {
       console.warn("Signup request failed:", error);
-      let errorMsg = "Signup failed. Please try again.";
-      if (error.response?.data?.message) {
-        errorMsg = error.response.data.message;
-      } else if (error.message === "Network Error") {
-        errorMsg = "Cannot connect to the server. Ensure the backend is running and reachable on your network.";
-      } else if (error.message) {
-        errorMsg = error.message;
-      }
-      throw new Error(errorMsg);
+      throw new Error(getCleanErrorMessage(error));
     }
   };
 
