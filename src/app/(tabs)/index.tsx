@@ -9,9 +9,9 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   StatusBar,
 } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../../providers/AuthProvider";
 import { useTheme } from "../../providers/ThemeProvider";
 import { Text } from "../../shared/components/ui/Text";
@@ -33,6 +33,7 @@ const getAvatarColor = (username: string) => {
 export default function FeedScreen() {
   const { user } = useAuth();
   const { colors, tokens, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
 
   // Feed State
   const [posts, setPosts] = useState<Post[]>([]);
@@ -318,7 +319,7 @@ export default function FeedScreen() {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={["top", "left", "right"]}>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
       {renderHeader()}
 
@@ -362,7 +363,7 @@ export default function FeedScreen() {
             style={styles.backdrop} 
             onPress={() => setCommentsModalVisible(false)} 
           />
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
 
             <View style={styles.modalHeader}>
@@ -405,7 +406,7 @@ export default function FeedScreen() {
               )}
             </View>
 
-            <View style={[styles.commentInputContainer, { borderTopColor: colors.border, backgroundColor: colors.surface }]}>
+            <View style={[styles.commentInputContainer, { borderTopColor: colors.border, backgroundColor: colors.surface, paddingBottom: 0 }]}>
               <TextInput
                 placeholder="Add a comment..."
                 placeholderTextColor={colors.placeholder}
@@ -434,7 +435,7 @@ export default function FeedScreen() {
             style={styles.backdrop} 
             onPress={() => setNotificationsModalVisible(false)} 
           />
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
 
             <View style={styles.modalHeader}>

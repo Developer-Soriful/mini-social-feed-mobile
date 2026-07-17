@@ -6,7 +6,9 @@ import {
   Platform,
   ScrollView,
   TouchableOpacity,
+  Image,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Link } from "expo-router";
 import { useAuth } from "../../providers/AuthProvider";
 import { useTheme } from "../../providers/ThemeProvider";
@@ -56,71 +58,81 @@ export default function SignupScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
-      <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-        <View style={styles.headerContainer}>
-          <Text variant="display" weight="bold" style={styles.title}>
-            Get Started
-          </Text>
-          <Text variant="subheading" color="textSecondary" style={styles.subtitle}>
-            Create your account to start sharing updates
-          </Text>
-        </View>
-
-        <View style={[styles.formContainer, { backgroundColor: colors.card, borderRadius: tokens.borderRadius.lg, padding: tokens.spacing.xl, ...tokens.shadows.sm }]}>
-          {errorMsg ? (
-            <Text color={colors.error} style={styles.errorText} weight="medium">
-              {errorMsg}
-            </Text>
-          ) : null}
-
-          <Input
-            label="Username"
-            placeholder="johndoe"
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={username}
-            onChangeText={setUsername}
-          />
-
-          <Input
-            label="Email Address"
-            placeholder="you@example.com"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            value={email}
-            onChangeText={setEmail}
-          />
-
-          <Input
-            label="Password"
-            placeholder="At least 6 characters"
-            secureTextEntry
-            autoCapitalize="none"
-            value={password}
-            onChangeText={setPassword}
-          />
-
-          <Button title="Create Account" onPress={handleSignup} loading={loading} style={styles.button} />
-
-          <View style={styles.footerContainer}>
-            <Text color="textSecondary" variant="caption">
-              Already have an account?{" "}
-            </Text>
-            <Link href={"/(auth)/login" as any} asChild>
-              <TouchableOpacity>
-                <Text color="primary" variant="caption" weight="bold">
-                  Sign In
-                </Text>
-              </TouchableOpacity>
-            </Link>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={["top", "bottom", "left", "right"]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.container}
+      >
+        <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
+          <View style={styles.logoContainer}>
+            <Image
+              source={require("../../../assets/images/logo.png")}
+              style={styles.logo}
+              resizeMode="contain"
+            />
           </View>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+          <View style={styles.headerContainer}>
+            <Text variant="display" weight="bold" style={styles.title}>
+              Get Started
+            </Text>
+            <Text variant="subheading" color="textSecondary" style={styles.subtitle}>
+              Create your account to start sharing updates
+            </Text>
+          </View>
+
+          <View style={[styles.formContainer, { backgroundColor: colors.card, borderRadius: tokens.borderRadius.lg, padding: tokens.spacing.xl, ...tokens.shadows.sm }]}>
+            {errorMsg ? (
+              <Text color={colors.error} style={styles.errorText} weight="medium">
+                {errorMsg}
+              </Text>
+            ) : null}
+
+            <Input
+              label="Username"
+              placeholder="johndoe"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={username}
+              onChangeText={setUsername}
+            />
+
+            <Input
+              label="Email Address"
+              placeholder="you@example.com"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              value={email}
+              onChangeText={setEmail}
+            />
+
+            <Input
+              label="Password"
+              placeholder="At least 6 characters"
+              secureTextEntry
+              autoCapitalize="none"
+              value={password}
+              onChangeText={setPassword}
+            />
+
+            <Button title="Create Account" onPress={handleSignup} loading={loading} style={styles.button} />
+
+            <View style={styles.footerContainer}>
+              <Text color="textSecondary" variant="caption">
+                Already have an account?{" "}
+              </Text>
+              <Link href={"/(auth)/login" as any} asChild>
+                <TouchableOpacity>
+                  <Text color="primary" variant="caption" weight="bold">
+                    Sign In
+                  </Text>
+                </TouchableOpacity>
+              </Link>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -157,5 +169,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "center",
     marginTop: 20,
+  },
+  logoContainer: {
+    alignItems: "center",
+    marginBottom: 20,
+  },
+  logo: {
+    width: 80,
+    height: 80,
+    borderRadius: 16,
   },
 });
