@@ -11,6 +11,7 @@ export interface Post {
   author: PostAuthor;
   likesCount: number;
   commentsCount: number;
+  isLiked: boolean;   // persisted: true if the requesting user has liked this post
   createdAt: string;
   updatedAt: string;
 }
@@ -56,5 +57,14 @@ export const feedService = {
   getComments: async (postId: string): Promise<Comment[]> => {
     const response = await apiClient.get(`/posts/${postId}/comments`);
     return response.data.data;
+  },
+
+  updatePost: async (postId: string, text: string): Promise<Post> => {
+    const response = await apiClient.put(`/posts/${postId}`, { text });
+    return response.data.data;
+  },
+
+  deletePost: async (postId: string): Promise<void> => {
+    await apiClient.delete(`/posts/${postId}`);
   }
 };

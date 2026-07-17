@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   StyleSheet,
   View,
@@ -13,6 +13,7 @@ import {
   Alert,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import { useAuth } from "../../providers/AuthProvider";
 import { useTheme } from "../../providers/ThemeProvider";
 import { Text } from "../../shared/components/ui/Text";
@@ -36,6 +37,7 @@ export default function FeedScreen() {
   const { user } = useAuth();
   const { colors, tokens, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
   // Feed State
   const [posts, setPosts] = useState<Post[]>([]);
@@ -44,7 +46,7 @@ export default function FeedScreen() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  
+
   // Filtering
   const [usernameFilter, setUsernameFilter] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
@@ -56,6 +58,78 @@ export default function FeedScreen() {
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [newCommentText, setNewCommentText] = useState("");
   const [commentSubmitting, setCommentSubmitting] = useState(false);
+
+  // Edit Post State
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [editText, setEditText] = useState("");
+  const [editSubmitting, setEditSubmitting] = useState(false);
+
+  const handlePostOptions = (post: Post) => {
+    Alert.alert(
+      "Manage Post",
+      "Choose an action for this post:",
+      [
+        {
+          text: "Edit Post",
+          onPress: () => {
+            setEditingPost(post);
+            setEditText(post.text);
+            setEditModalVisible(true);
+          },
+        },
+        {
+          text: "Delete Post",
+          style: "destructive",
+          onPress: () => confirmDeletePost(post),
+        },
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+      ]
+    );
+  };
+
+  const confirmDeletePost = (post: Post) => {
+    Alert.alert(
+      "Delete Post",
+      "Are you sure you want to delete this post? This action cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => handleDeletePost(post._id)
+        }
+      ]
+    );
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    try {
+      await feedService.deletePost(postId);
+      setPosts((prev) => prev.filter((p) => p._id !== postId));
+      Alert.alert("Success", "Post deleted successfully!");
+    } catch (e) {
+      Alert.alert("Error", getCleanErrorMessage(e));
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingPost || !editText.trim()) return;
+    setEditSubmitting(true);
+    try {
+      const updatedPost = await feedService.updatePost(editingPost._id, editText);
+      setPosts((prev) => prev.map((p) => p._id === editingPost._id ? { ...p, text: updatedPost.text } : p));
+      setEditModalVisible(false);
+      Alert.alert("Success", "Post updated successfully!");
+    } catch (e) {
+      Alert.alert("Error", getCleanErrorMessage(e));
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
 
   // Notifications Modal State
   const [notificationsModalVisible, setNotificationsModalVisible] = useState(false);
@@ -70,7 +144,7 @@ export default function FeedScreen() {
       try {
         if (pageNum === 1 && !shouldRefresh) setLoading(true);
         const data = await feedService.getFeed(pageNum, 10, filter);
-        
+
         if (shouldRefresh || pageNum === 1) {
           setPosts(data.posts);
         } else {
@@ -120,15 +194,15 @@ export default function FeedScreen() {
   };
 
   const handleLike = async (postId: string) => {
+    // Optimistic update — flip instantly before the network round-trip
     setPosts((prevPosts) =>
       prevPosts.map((post) => {
         if (post._id === postId) {
-          const isLiked = (post as any).isLikedLocal;
           return {
             ...post,
-            likesCount: isLiked ? post.likesCount - 1 : post.likesCount + 1,
-            isLikedLocal: !isLiked,
-          } as any;
+            likesCount: post.isLiked ? post.likesCount - 1 : post.likesCount + 1,
+            isLiked: !post.isLiked,
+          };
         }
         return post;
       })
@@ -139,16 +213,15 @@ export default function FeedScreen() {
     } catch (error) {
       console.warn("Error liking post:", error);
       Alert.alert("Like Error", getCleanErrorMessage(error));
-      // Revert optimistic update
+      // Revert optimistic update on failure
       setPosts((prevPosts) =>
         prevPosts.map((post) => {
           if (post._id === postId) {
-            const isLiked = (post as any).isLikedLocal;
             return {
               ...post,
-              likesCount: isLiked ? post.likesCount - 1 : post.likesCount + 1,
-              isLikedLocal: !isLiked,
-            } as any;
+              likesCount: post.isLiked ? post.likesCount - 1 : post.likesCount + 1,
+              isLiked: !post.isLiked,
+            };
           }
           return post;
         })
@@ -180,7 +253,7 @@ export default function FeedScreen() {
     try {
       const comment = await feedService.addComment(selectedPost._id, newCommentText);
       setComments((prev) => [comment, ...prev]);
-      
+
       setPosts((prevPosts) =>
         prevPosts.map((post) => {
           if (post._id === selectedPost._id) {
@@ -203,7 +276,7 @@ export default function FeedScreen() {
   };
 
   const renderPost = ({ item }: { item: Post }) => {
-    const isLiked = (item as any).isLikedLocal;
+    const isLiked = item.isLiked;
     const authorName = item.author?.username || "anonymous";
     const avatarCol = getAvatarColor(authorName);
 
@@ -211,28 +284,49 @@ export default function FeedScreen() {
       <Card style={styles.linkedinCard} variant="outlined">
         {/* Post header containing User Details & Headline */}
         <View style={styles.postHeader}>
-          <View style={[styles.avatarCircle, { backgroundColor: avatarCol }]}>
-            <Text variant="subheading" weight="bold" style={styles.avatarText}>
-              {authorName.substring(0, 1).toUpperCase()}
-            </Text>
-          </View>
-          <View style={styles.metaColumn}>
-            <Text variant="body" weight="bold" style={styles.username}>
-              {authorName}
-            </Text>
-            <Text variant="caption" color="textSecondary" style={styles.headline}>
-              Member at Mini Social Network
-            </Text>
-            <Text variant="caption" color="textSecondary">
-              {new Date(item.createdAt).toLocaleDateString()}
-            </Text>
-          </View>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => router.push(`/post/${item._id}` as any)}
+            style={{ flexDirection: "row", flex: 1, alignItems: "center" }}
+          >
+            <View style={[styles.avatarCircle, { backgroundColor: avatarCol }]}>
+              <Text variant="subheading" weight="bold" style={styles.avatarText}>
+                {authorName.substring(0, 1).toUpperCase()}
+              </Text>
+            </View>
+            <View style={styles.metaColumn}>
+              <Text variant="body" weight="bold" style={styles.username}>
+                {authorName}
+              </Text>
+              <Text variant="caption" color="textSecondary" style={styles.headline}>
+                Member at Mini Social Network
+              </Text>
+              <Text variant="caption" color="textSecondary">
+                {new Date(item.createdAt).toLocaleDateString()}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Post Options Menu Trigger for own posts */}
+          {item.author?._id === user?.id && (
+            <TouchableOpacity
+              style={styles.postMenuBtn}
+              onPress={() => handlePostOptions(item)}
+            >
+              <Ionicons name="ellipsis-horizontal" size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+          )}
         </View>
 
-        {/* Text body */}
-        <Text variant="body" style={[styles.postText, { color: colors.textPrimary }]}>
-          {item.text}
-        </Text>
+        {/* Clickable Text body */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => router.push(`/post/${item._id}` as any)}
+        >
+          <Text variant="body" style={[styles.postText, { color: colors.textPrimary }]}>
+            {item.text}
+          </Text>
+        </TouchableOpacity>
 
         {/* Social Counts Line */}
         <View style={[styles.countsLine, { borderBottomColor: colors.border }]}>
@@ -257,8 +351,8 @@ export default function FeedScreen() {
 
         {/* LinkedIn-style Interactive actions row */}
         <View style={styles.actionsRow}>
-          <TouchableOpacity 
-            activeOpacity={tokens.opacity.active} 
+          <TouchableOpacity
+            activeOpacity={tokens.opacity.active}
             style={styles.actionBtn}
             onPress={() => handleLike(item._id)}
           >
@@ -272,8 +366,8 @@ export default function FeedScreen() {
             </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity 
-            activeOpacity={tokens.opacity.active} 
+          <TouchableOpacity
+            activeOpacity={tokens.opacity.active}
             style={styles.actionBtn}
             onPress={() => handleOpenComments(item)}
           >
@@ -361,13 +455,13 @@ export default function FeedScreen() {
       {/* Discussion Modal */}
       <Modal visible={commentsModalVisible} animationType="slide" transparent>
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "padding"}
           style={styles.modalOverlay}
         >
-          <TouchableOpacity 
-            activeOpacity={1} 
-            style={styles.backdrop} 
-            onPress={() => setCommentsModalVisible(false)} 
+          <TouchableOpacity
+            activeOpacity={1}
+            style={styles.backdrop}
+            onPress={() => setCommentsModalVisible(false)}
           />
           <View style={[styles.modalContent, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
@@ -433,13 +527,52 @@ export default function FeedScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
+      {/* Edit Post Modal */}
+      <Modal visible={editModalVisible} animationType="fade" transparent>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "padding"}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setEditModalVisible(false)} />
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, height: 260 }]}>
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+            <View style={styles.modalHeader}>
+              <Text variant="heading" weight="bold">Edit Post</Text>
+              <TouchableOpacity onPress={() => setEditModalVisible(false)}>
+                <Ionicons name="close" size={22} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              multiline
+              maxLength={500}
+              placeholder="Update your post content..."
+              placeholderTextColor={colors.placeholder}
+              style={[styles.editInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
+              value={editText}
+              onChangeText={setEditText}
+            />
+
+            <View style={styles.editActionRow}>
+              <Button
+                title="Save Changes"
+                onPress={handleSaveEdit}
+                loading={editSubmitting}
+                disabled={!editText.trim() || editSubmitting}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
       {/* Notifications Modal */}
       <Modal visible={notificationsModalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
-          <TouchableOpacity 
-            activeOpacity={1} 
-            style={styles.backdrop} 
-            onPress={() => setNotificationsModalVisible(false)} 
+          <TouchableOpacity
+            activeOpacity={1}
+            style={styles.backdrop}
+            onPress={() => setNotificationsModalVisible(false)}
           />
           <View style={[styles.modalContent, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
@@ -660,5 +793,23 @@ const styles = StyleSheet.create({
   commentSendButton: {
     height: 40,
     borderRadius: 4,
+  },
+  postMenuBtn: {
+    padding: 8,
+    marginTop: -16,
+    marginRight: -8,
+  },
+  editInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 15,
+    height: 110,
+    textAlignVertical: "top",
+    marginBottom: 16,
+  },
+  editActionRow: {
+    flexDirection: "row",
+    alignItems: "center",
   },
 });

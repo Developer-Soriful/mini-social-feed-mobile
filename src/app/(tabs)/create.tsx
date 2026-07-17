@@ -14,7 +14,6 @@ import { useRouter } from "expo-router";
 import { useTheme } from "../../providers/ThemeProvider";
 import { useAuth } from "../../providers/AuthProvider";
 import { Text } from "../../shared/components/ui/Text";
-import { Button } from "../../shared/components/ui/Button";
 import { feedService } from "../../services/api/feedService";
 import { getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
@@ -53,13 +52,14 @@ export default function CreatePostScreen() {
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardContainer}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 64 : 0}
       >
-        {/* LinkedIn-style Share Post Header */}
+        {/* Modern Publish Header */}
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
           <TouchableOpacity onPress={() => router.back()} style={styles.closeBtn}>
-            <Ionicons name="close" size={24} color={colors.textPrimary} />
+            <Ionicons name="close-outline" size={26} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text variant="subheading" weight="bold">Share post</Text>
+          <Text variant="subheading" weight="bold" style={{ color: colors.textPrimary }}>Share Post</Text>
           <TouchableOpacity
             onPress={handleCreatePost}
             disabled={!text.trim() || loading}
@@ -74,59 +74,52 @@ export default function CreatePostScreen() {
           </TouchableOpacity>
         </View>
 
-        <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-          {/* User Meta Row */}
+        <ScrollView
+          contentContainerStyle={styles.scrollContainer}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* User Row with Bio Card */}
           <View style={styles.userRow}>
             <View style={[styles.avatarSmall, { backgroundColor: colors.primary }]}>
-              <Text variant="body" weight="bold" style={{ color: "#FFFFFF" }}>
+              <Text variant="body" weight="bold" style={{ color: "#FFFFFF", fontSize: 16 }}>
                 {user?.username?.substring(0, 1).toUpperCase() || "U"}
               </Text>
             </View>
             <View style={styles.userInfo}>
-              <Text variant="body" weight="bold">@{user?.username || "guestuser"}</Text>
-              {/* LinkedIn audience target button */}
-              <TouchableOpacity style={[styles.audienceBtn, { borderColor: colors.border }]}>
-                <Ionicons name="earth" size={12} color={colors.textSecondary} />
-                <Text variant="caption" color="textSecondary" weight="bold" style={{ marginLeft: 4 }}>
-                  Anyone
-                </Text>
-                <Ionicons name="caret-down" size={10} color={colors.textSecondary} style={{ marginLeft: 4 }} />
-              </TouchableOpacity>
+              <Text variant="body" weight="bold" style={{ color: colors.textPrimary }}>@{user?.username || "guestuser"}</Text>
+
+              <View style={styles.tagRow}>
+                <TouchableOpacity style={[styles.audienceBtn, { borderColor: colors.border }]}>
+                  <Ionicons name="earth-outline" size={12} color={colors.primary} />
+                  <Text variant="caption" color="primary" weight="bold" style={{ marginLeft: 4, fontSize: 11 }}>
+                    Anyone
+                  </Text>
+                  <Ionicons name="chevron-down" size={10} color={colors.primary} style={{ marginLeft: 4 }} />
+                </TouchableOpacity>
+
+                <TouchableOpacity style={[styles.audienceBtn, { borderColor: colors.border, marginLeft: 8 }]}>
+                  <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
+                  <Text variant="caption" color="textSecondary" style={{ marginLeft: 4, fontSize: 11 }}>
+                    Instant
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
 
           {/* Text Editor */}
           <TextInput
-            placeholder="What do you want to talk about?"
+            placeholder="What's on your mind? Share an update, idea, or finding..."
             placeholderTextColor={colors.placeholder}
             multiline
             style={[styles.input, { color: colors.textPrimary }]}
             value={text}
             onChangeText={setText}
             maxLength={maxLength}
+            autoFocus
           />
         </ScrollView>
-
-        <View style={[styles.optionsFooter, { borderTopColor: colors.border }]}>
-          <Text variant="caption" color={charsRemaining < 50 ? colors.error : "textSecondary"}>
-            {charsRemaining} characters remaining
-          </Text>
-
-          <View style={styles.iconsRow}>
-            <TouchableOpacity style={styles.optionIcon}>
-              <Ionicons name="image-outline" size={20} color={colors.textSecondary} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.optionIcon}>
-              <Ionicons name="videocam-outline" size={20} color={colors.textSecondary} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.optionIcon}>
-              <Ionicons name="calendar-outline" size={20} color={colors.textSecondary} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.optionIcon}>
-              <Ionicons name="ellipsis-horizontal-outline" size={20} color={colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
-        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -140,7 +133,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    height: 52,
+    height: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -152,7 +145,7 @@ const styles = StyleSheet.create({
   },
   headerPostBtn: {
     paddingVertical: 6,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     borderRadius: 99,
   },
   scrollContainer: {
@@ -162,46 +155,60 @@ const styles = StyleSheet.create({
   userRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 20,
+    marginBottom: 16,
   },
   avatarSmall: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
   },
   userInfo: {
     marginLeft: 12,
   },
+  tagRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 4,
+  },
   audienceBtn: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
     borderRadius: 99,
-    paddingVertical: 2,
-    paddingHorizontal: 8,
-    marginTop: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 10,
   },
   input: {
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 18,
+    lineHeight: 24,
     textAlignVertical: "top",
     flex: 1,
-    minHeight: 200,
+    minHeight: 250,
+    marginTop: 8,
   },
-  optionsFooter: {
+  toolbarFooter: {
     borderTopWidth: 1,
-    padding: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  iconsRow: {
+  toolbarLeft: {
     flexDirection: "row",
+    alignItems: "center",
   },
-  optionIcon: {
-    marginLeft: 16,
-    padding: 4,
+  toolbarIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  toolbarRight: {
+    justifyContent: "center",
+    alignItems: "center",
   },
 });

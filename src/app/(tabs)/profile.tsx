@@ -1,23 +1,110 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet, View, FlatList, TouchableOpacity, ActivityIndicator, ScrollView, Alert } from "react-native";
+import { 
+  StyleSheet, 
+  View, 
+  FlatList, 
+  TouchableOpacity, 
+  ActivityIndicator, 
+  ScrollView, 
+  Alert, 
+  Modal, 
+  KeyboardAvoidingView, 
+  TextInput, 
+  Platform 
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../../providers/AuthProvider";
 import { useTheme } from "../../providers/ThemeProvider";
 import { Text } from "../../shared/components/ui/Text";
 import { Card } from "../../shared/components/ui/Card";
+import { Button } from "../../shared/components/ui/Button";
 import { Skeleton } from "../../shared/components/ui/Skeleton";
 import { feedService, Post } from "../../services/api/feedService";
 import { apiClient, getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 
 export default function ProfileScreen() {
   const { logout } = useAuth();
   const { colors, tokens, isDark, toggleTheme } = useTheme();
+  const router = useRouter();
 
   const [profileData, setProfileData] = useState<any>(null);
   const [profileLoading, setProfileLoading] = useState<boolean>(true);
   const [myPosts, setMyPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Edit Post State
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [editText, setEditText] = useState("");
+  const [editSubmitting, setEditSubmitting] = useState(false);
+
+  const handlePostOptions = (post: Post) => {
+    Alert.alert(
+      "Manage Post",
+      "Choose an action for this post:",
+      [
+        {
+          text: "Edit Post",
+          onPress: () => {
+            setEditingPost(post);
+            setEditText(post.text);
+            setEditModalVisible(true);
+          },
+        },
+        {
+          text: "Delete Post",
+          style: "destructive",
+          onPress: () => confirmDeletePost(post),
+        },
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+      ]
+    );
+  };
+
+  const confirmDeletePost = (post: Post) => {
+    Alert.alert(
+      "Delete Post",
+      "Are you sure you want to delete this post? This action cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Delete", 
+          style: "destructive", 
+          onPress: () => handleDeletePost(post._id) 
+        }
+      ]
+    );
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    try {
+      await feedService.deletePost(postId);
+      setMyPosts((prev) => prev.filter((p) => p._id !== postId));
+      Alert.alert("Success", "Post deleted successfully!");
+    } catch (e) {
+      Alert.alert("Error", getCleanErrorMessage(e));
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingPost || !editText.trim()) return;
+    setEditSubmitting(true);
+    try {
+      const updatedPost = await feedService.updatePost(editingPost._id, editText);
+      setMyPosts((prev) => prev.map((p) => p._id === editingPost._id ? { ...p, text: updatedPost.text } : p));
+      setEditModalVisible(false);
+      Alert.alert("Success", "Post updated successfully!");
+    } catch (e) {
+      Alert.alert("Error", getCleanErrorMessage(e));
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     const fetchProfileAndPosts = async () => {
@@ -49,12 +136,31 @@ export default function ProfileScreen() {
 
   const renderPostItem = ({ item }: { item: Post }) => (
     <Card style={styles.activityCard} variant="outlined">
-      <Text variant="caption" color="textSecondary" style={{ marginBottom: 4 }}>
-        Posted • {new Date(item.createdAt).toLocaleDateString()}
-      </Text>
-      <Text variant="body" style={[styles.postText, { color: colors.textPrimary }]}>
-        {item.text}
-      </Text>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+        <TouchableOpacity 
+          activeOpacity={0.85} 
+          onPress={() => router.push(`/post/${item._id}` as any)}
+          style={{ flex: 1 }}
+        >
+          <Text variant="caption" color="textSecondary">
+            Posted • {new Date(item.createdAt).toLocaleDateString()}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity 
+          style={styles.postMenuBtn} 
+          onPress={() => handlePostOptions(item)}
+        >
+          <Ionicons name="ellipsis-horizontal" size={18} color={colors.textSecondary} />
+        </TouchableOpacity>
+      </View>
+      <TouchableOpacity 
+        activeOpacity={0.85} 
+        onPress={() => router.push(`/post/${item._id}` as any)}
+      >
+        <Text variant="body" style={[styles.postText, { color: colors.textPrimary }]}>
+          {item.text}
+        </Text>
+      </TouchableOpacity>
       <View style={styles.postMeta}>
         <View style={styles.metaItem}>
           <Ionicons name="thumbs-up-outline" size={14} color={colors.textSecondary} />
@@ -198,6 +304,45 @@ export default function ProfileScreen() {
         </Card>
 
       </ScrollView>
+
+      {/* Edit Post Modal */}
+      <Modal visible={editModalVisible} animationType="fade" transparent>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "padding"}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setEditModalVisible(false)} />
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, height: 260 }]}>
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+            <View style={styles.modalHeader}>
+              <Text variant="heading" weight="bold">Edit Post</Text>
+              <TouchableOpacity onPress={() => setEditModalVisible(false)}>
+                <Ionicons name="close" size={22} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              multiline
+              maxLength={500}
+              placeholder="Update your post content..."
+              placeholderTextColor={colors.placeholder}
+              style={[styles.editInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
+              value={editText}
+              onChangeText={setEditText}
+            />
+
+            <View style={styles.editActionRow}>
+              <Button
+                title="Save Changes"
+                onPress={handleSaveEdit}
+                loading={editSubmitting}
+                disabled={!editText.trim() || editSubmitting}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -310,5 +455,50 @@ const styles = StyleSheet.create({
   emptyState: {
     alignItems: "center",
     paddingVertical: 32,
+  },
+  postMenuBtn: {
+    padding: 6,
+    marginRight: -4,
+    marginTop: -4,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  backdrop: {
+    flex: 1,
+  },
+  modalContent: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    padding: 16,
+    paddingTop: 8,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 12,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+  editInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 15,
+    height: 110,
+    textAlignVertical: "top",
+    marginBottom: 16,
+  },
+  editActionRow: {
+    flexDirection: "row",
+    alignItems: "center",
   },
 });
