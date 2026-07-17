@@ -1,0 +1,657 @@
+import React, { useState, useEffect, useCallback } from "react";
+import {
+  StyleSheet,
+  View,
+  FlatList,
+  TextInput,
+  TouchableOpacity,
+  ActivityIndicator,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  StatusBar,
+} from "react-native";
+import { useAuth } from "../../providers/AuthProvider";
+import { useTheme } from "../../providers/ThemeProvider";
+import { Text } from "../../shared/components/ui/Text";
+import { Button } from "../../shared/components/ui/Button";
+import { Skeleton } from "../../shared/components/ui/Skeleton";
+import { Card } from "../../shared/components/ui/Card";
+import { feedService, Post, Comment } from "../../services/api/feedService";
+import { Ionicons } from "@expo/vector-icons";
+
+const getAvatarColor = (username: string) => {
+  const colorsList = ["#0077B5", "#004182", "#313D4B", "#56687A", "#0084B1", "#02587F"];
+  let sum = 0;
+  for (let i = 0; i < username.length; i++) {
+    sum += username.charCodeAt(i);
+  }
+  return colorsList[sum % colorsList.length];
+};
+
+export default function FeedScreen() {
+  const { user } = useAuth();
+  const { colors, tokens, isDark } = useTheme();
+
+  // Feed State
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  
+  // Filtering
+  const [usernameFilter, setUsernameFilter] = useState("");
+  const [activeFilter, setActiveFilter] = useState("");
+
+  // Comments Modal State
+  const [commentsModalVisible, setCommentsModalVisible] = useState(false);
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [newCommentText, setNewCommentText] = useState("");
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
+
+  // Notifications Modal State
+  const [notificationsModalVisible, setNotificationsModalVisible] = useState(false);
+  const [mockNotifications] = useState([
+    { id: "1", title: "Reaction on post! 👍", body: "alex liked your update", time: "2 min ago" },
+    { id: "2", title: "New Comment! 💬", body: "sarah commented: \"Awesome layout!\"", time: "1 hour ago" },
+    { id: "3", title: "Job Update ⚙️", body: "FCM Push Notifications enabled for device", time: "1 day ago" }
+  ]);
+
+  const fetchFeed = useCallback(
+    async (pageNum: number, shouldRefresh = false, filter = activeFilter) => {
+      try {
+        if (pageNum === 1 && !shouldRefresh) setLoading(true);
+        const data = await feedService.getFeed(pageNum, 10, filter);
+        
+        if (shouldRefresh || pageNum === 1) {
+          setPosts(data.posts);
+        } else {
+          setPosts((prev) => [...prev, ...data.posts]);
+        }
+        setHasMore(data.posts.length === 10);
+      } catch (error) {
+        console.error("Error fetching feed:", error);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
+      }
+    },
+    [activeFilter]
+  );
+
+  useEffect(() => {
+    fetchFeed(1, true);
+  }, [fetchFeed]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    setPage(1);
+    fetchFeed(1, true);
+  };
+
+  const handleLoadMore = () => {
+    if (!hasMore || loadingMore || loading) return;
+    const nextPage = page + 1;
+    setPage(nextPage);
+    fetchFeed(nextPage);
+  };
+
+  const handleApplyFilter = () => {
+    setActiveFilter(usernameFilter);
+    setPage(1);
+    fetchFeed(1, true, usernameFilter);
+  };
+
+  const handleClearFilter = () => {
+    setUsernameFilter("");
+    setActiveFilter("");
+    setPage(1);
+    fetchFeed(1, true, "");
+  };
+
+  const handleLike = async (postId: string) => {
+    setPosts((prevPosts) =>
+      prevPosts.map((post) => {
+        if (post._id === postId) {
+          const isLiked = (post as any).isLikedLocal;
+          return {
+            ...post,
+            likesCount: isLiked ? post.likesCount - 1 : post.likesCount + 1,
+            isLikedLocal: !isLiked,
+          } as any;
+        }
+        return post;
+      })
+    );
+
+    try {
+      await feedService.toggleLike(postId);
+    } catch (error) {
+      console.error("Error liking post:", error);
+      // Revert optimistic update
+      setPosts((prevPosts) =>
+        prevPosts.map((post) => {
+          if (post._id === postId) {
+            const isLiked = (post as any).isLikedLocal;
+            return {
+              ...post,
+              likesCount: isLiked ? post.likesCount - 1 : post.likesCount + 1,
+              isLikedLocal: !isLiked,
+            } as any;
+          }
+          return post;
+        })
+      );
+    }
+  };
+
+  const handleOpenComments = async (post: Post) => {
+    setSelectedPost(post);
+    setCommentsModalVisible(true);
+    setCommentsLoading(true);
+    setComments([]);
+
+    try {
+      const list = await feedService.getComments(post._id);
+      setComments(list);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setCommentsLoading(false);
+    }
+  };
+
+  const handleAddComment = async () => {
+    if (!selectedPost || !newCommentText.trim()) return;
+
+    setCommentSubmitting(true);
+    try {
+      const comment = await feedService.addComment(selectedPost._id, newCommentText);
+      setComments((prev) => [comment, ...prev]);
+      
+      setPosts((prevPosts) =>
+        prevPosts.map((post) => {
+          if (post._id === selectedPost._id) {
+            return {
+              ...post,
+              commentsCount: post.commentsCount + 1,
+            };
+          }
+          return post;
+        })
+      );
+
+      setNewCommentText("");
+    } catch (error) {
+      console.error("Error adding comment:", error);
+    } finally {
+      setCommentSubmitting(false);
+    }
+  };
+
+  const renderPost = ({ item }: { item: Post }) => {
+    const isLiked = (item as any).isLikedLocal;
+    const authorName = item.author?.username || "anonymous";
+    const avatarCol = getAvatarColor(authorName);
+
+    return (
+      <Card style={styles.linkedinCard} variant="outlined">
+        {/* Post header containing User Details & Headline */}
+        <View style={styles.postHeader}>
+          <View style={[styles.avatarCircle, { backgroundColor: avatarCol }]}>
+            <Text variant="subheading" weight="bold" style={styles.avatarText}>
+              {authorName.substring(0, 1).toUpperCase()}
+            </Text>
+          </View>
+          <View style={styles.metaColumn}>
+            <Text variant="body" weight="bold" style={styles.username}>
+              {authorName}
+            </Text>
+            <Text variant="caption" color="textSecondary" style={styles.headline}>
+              Member at Mini Social Network
+            </Text>
+            <Text variant="caption" color="textSecondary">
+              {new Date(item.createdAt).toLocaleDateString()}
+            </Text>
+          </View>
+        </View>
+
+        {/* Text body */}
+        <Text variant="body" style={[styles.postText, { color: colors.textPrimary }]}>
+          {item.text}
+        </Text>
+
+        {/* Social Counts Line */}
+        <View style={[styles.countsLine, { borderBottomColor: colors.border }]}>
+          <View style={styles.likeCountRow}>
+            {item.likesCount > 0 && (
+              <>
+                <Ionicons name="thumbs-up" size={12} color={colors.primary} />
+                <Text variant="caption" color="textSecondary" style={{ marginLeft: 4 }}>
+                  {item.likesCount}
+                </Text>
+              </>
+            )}
+          </View>
+          <View>
+            {item.commentsCount > 0 && (
+              <Text variant="caption" color="textSecondary">
+                {item.commentsCount} {item.commentsCount === 1 ? "comment" : "comments"}
+              </Text>
+            )}
+          </View>
+        </View>
+
+        {/* LinkedIn-style Interactive actions row */}
+        <View style={styles.actionsRow}>
+          <TouchableOpacity 
+            activeOpacity={tokens.opacity.active} 
+            style={styles.actionBtn}
+            onPress={() => handleLike(item._id)}
+          >
+            <Ionicons
+              name={isLiked ? "thumbs-up" : "thumbs-up-outline"}
+              size={18}
+              color={isLiked ? colors.primary : colors.textSecondary}
+            />
+            <Text variant="caption" color={isLiked ? "primary" : "textSecondary"} weight="bold" style={styles.actionText}>
+              Like
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity 
+            activeOpacity={tokens.opacity.active} 
+            style={styles.actionBtn}
+            onPress={() => handleOpenComments(item)}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={17} color={colors.textSecondary} />
+            <Text variant="caption" color="textSecondary" weight="bold" style={styles.actionText}>
+              Comment
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </Card>
+    );
+  };
+
+  const renderHeader = () => (
+    <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
+      <View style={styles.topRow}>
+        <View style={styles.searchBarContainer}>
+          <View style={[styles.searchField, { backgroundColor: colors.background, borderColor: colors.border }]}>
+            <Ionicons name="search" size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
+            <TextInput
+              placeholder="Search people, posts..."
+              placeholderTextColor={colors.placeholder}
+              style={[styles.searchInput, { color: colors.textPrimary }]}
+              value={usernameFilter}
+              onChangeText={setUsernameFilter}
+              onSubmitEditing={handleApplyFilter}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {usernameFilter ? (
+              <TouchableOpacity onPress={handleClearFilter}>
+                <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Notifications Bell Button */}
+        <TouchableOpacity
+          activeOpacity={tokens.opacity.active}
+          onPress={() => setNotificationsModalVisible(true)}
+          style={[styles.notificationsBtn]}
+        >
+          <Ionicons name="notifications" size={22} color={colors.textSecondary} />
+          <View style={[styles.badgeIndicator, { backgroundColor: colors.error }]} />
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+      {renderHeader()}
+
+      {loading && posts.length === 0 ? (
+        <View style={{ padding: 12 }}>
+          <Skeleton height={180} borderRadius={8} style={{ marginBottom: 12 }} />
+          <Skeleton height={180} borderRadius={8} style={{ marginBottom: 12 }} />
+        </View>
+      ) : (
+        <FlatList
+          data={posts}
+          renderItem={renderPost}
+          keyExtractor={(item) => item._id}
+          contentContainerStyle={styles.listContainer}
+          refreshing={refreshing}
+          onRefresh={handleRefresh}
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? <ActivityIndicator size="small" color={colors.primary} style={{ margin: 20 }} /> : null
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Ionicons name="newspaper-outline" size={40} color={colors.textDisabled} />
+              <Text variant="subheading" color="textSecondary" style={{ marginTop: 12 }}>
+                No updates available.
+              </Text>
+            </View>
+          }
+        />
+      )}
+
+      {/* Discussion Modal */}
+      <Modal visible={commentsModalVisible} animationType="slide" transparent>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity 
+            activeOpacity={1} 
+            style={styles.backdrop} 
+            onPress={() => setCommentsModalVisible(false)} 
+          />
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+
+            <View style={styles.modalHeader}>
+              <Text variant="heading" weight="bold">Comments</Text>
+              <TouchableOpacity onPress={() => setCommentsModalVisible(false)}>
+                <Ionicons name="close" size={22} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.modalBody}>
+              {commentsLoading ? (
+                <ActivityIndicator size="large" color={colors.primary} style={{ margin: 32 }} />
+              ) : (
+                <FlatList
+                  data={comments}
+                  keyExtractor={(item, index) => index.toString()}
+                  renderItem={({ item }) => {
+                    const cAuthor = item.userId?.username || "guestuser";
+                    return (
+                      <View style={[styles.commentItem, { borderBottomColor: colors.border }]}>
+                        <View style={[styles.commentAvatar, { backgroundColor: getAvatarColor(cAuthor) }]}>
+                          <Text variant="caption" weight="bold" style={styles.avatarText}>
+                            {cAuthor.substring(0, 1).toUpperCase()}
+                          </Text>
+                        </View>
+                        <View style={styles.commentContent}>
+                          <Text variant="body" weight="bold">@{cAuthor}</Text>
+                          <Text variant="caption" color="textSecondary">Member of Mini Social</Text>
+                          <Text variant="body" color="textPrimary" style={{ marginTop: 4 }}>{item.text}</Text>
+                        </View>
+                      </View>
+                    );
+                  }}
+                  ListEmptyComponent={
+                    <View style={styles.emptyComments}>
+                      <Text color="textSecondary">Be the first to comment on this update!</Text>
+                    </View>
+                  }
+                />
+              )}
+            </View>
+
+            <View style={[styles.commentInputContainer, { borderTopColor: colors.border, backgroundColor: colors.surface }]}>
+              <TextInput
+                placeholder="Add a comment..."
+                placeholderTextColor={colors.placeholder}
+                style={[styles.commentInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
+                value={newCommentText}
+                onChangeText={setNewCommentText}
+                maxLength={280}
+              />
+              <Button
+                title="Post"
+                onPress={handleAddComment}
+                loading={commentSubmitting}
+                disabled={!newCommentText.trim()}
+                style={styles.commentSendButton}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Notifications Modal */}
+      <Modal visible={notificationsModalVisible} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity 
+            activeOpacity={1} 
+            style={styles.backdrop} 
+            onPress={() => setNotificationsModalVisible(false)} 
+          />
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+
+            <View style={styles.modalHeader}>
+              <Text variant="heading" weight="bold">Notifications</Text>
+              <TouchableOpacity onPress={() => setNotificationsModalVisible(false)}>
+                <Ionicons name="close" size={22} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.modalBody}>
+              <FlatList
+                data={mockNotifications}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) => (
+                  <View style={[styles.commentItem, { borderBottomColor: colors.border, paddingVertical: 14 }]}>
+                    <View style={[styles.commentAvatar, { backgroundColor: colors.primary }]}>
+                      <Ionicons name="notifications" size={16} color="#FFFFFF" />
+                    </View>
+                    <View style={styles.commentContent}>
+                      <Text variant="body" weight="bold">{item.title}</Text>
+                      <Text variant="body" color="textSecondary" style={{ marginTop: 2 }}>{item.body}</Text>
+                      <Text variant="caption" color="textDisabled" style={{ marginTop: 4 }}>{item.time}</Text>
+                    </View>
+                  </View>
+                )}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  header: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+  },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  searchBarContainer: {
+    flex: 1,
+    marginRight: 12,
+  },
+  searchField: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 10,
+    height: 36,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    height: "100%",
+    padding: 0,
+  },
+  notificationsBtn: {
+    padding: 4,
+    position: "relative",
+  },
+  badgeIndicator: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  listContainer: {
+    padding: 8,
+  },
+  linkedinCard: {
+    marginBottom: 8,
+    padding: 12,
+    borderRadius: 8,
+  },
+  postHeader: {
+    flexDirection: "row",
+    marginBottom: 10,
+  },
+  avatarCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: {
+    color: "#FFFFFF",
+  },
+  metaColumn: {
+    marginLeft: 12,
+    justifyContent: "center",
+    flex: 1,
+  },
+  username: {
+    fontSize: 14,
+  },
+  headline: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  postText: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 10,
+  },
+  countsLine: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    marginBottom: 8,
+  },
+  likeCountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  actionsRow: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+    paddingTop: 4,
+  },
+  actionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 6,
+    paddingHorizontal: 16,
+  },
+  actionText: {
+    marginLeft: 8,
+  },
+  emptyState: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 80,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  backdrop: {
+    flex: 1,
+  },
+  modalContent: {
+    height: "65%",
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    padding: 16,
+    paddingTop: 8,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 12,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+  modalBody: {
+    flex: 1,
+  },
+  commentItem: {
+    flexDirection: "row",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  commentAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  commentContent: {
+    flex: 1,
+  },
+  emptyComments: {
+    alignItems: "center",
+    paddingVertical: 40,
+  },
+  commentInputContainer: {
+    borderTopWidth: 1,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === "ios" ? 12 : 0,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  commentInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 4,
+    height: 40,
+    paddingHorizontal: 12,
+    marginRight: 10,
+    fontSize: 14,
+  },
+  commentSendButton: {
+    height: 40,
+    borderRadius: 4,
+  },
+});

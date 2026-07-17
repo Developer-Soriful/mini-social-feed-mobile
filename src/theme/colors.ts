@@ -1,0 +1,43 @@
+export const colors = {
+  light: {
+    primary: "#0A66C2",
+    secondary: "#004182",
+    background: "#F3F2F0",
+    surface: "#FFFFFF",
+    card: "#FFFFFF",
+    border: "#EBEBEB",
+    error: "#D11124",
+    warning: "#C37D16",
+    success: "#057642",
+    info: "#0A66C2",
+    textPrimary: "#191919",
+    textSecondary: "#666666",
+    textDisabled: "#8F8F8F",
+    placeholder: "#B2B2B2",
+    tint: "#0A66C2",
+    tabIconDefault: "#666666",
+    tabIconSelected: "#191919",
+  },
+  dark: {
+    primary: "#70B5F9",
+    secondary: "#0A66C2",
+    background: "#1D2226",
+    surface: "#293138",
+    card: "#293138",
+    border: "#38424B",
+    error: "#EF4444",
+    warning: "#F59E0B",
+    success: "#10B981",
+    info: "#70B5F9",
+    textPrimary: "#FFFFFF",
+    textSecondary: "#E1E1E1",
+    textDisabled: "#7F8B99",
+    placeholder: "#5A6774",
+    tint: "#70B5F9",
+    tabIconDefault: "#94A3B8",
+    tabIconSelected: "#FFFFFF",
+  },
+};
+
+export type ThemeColors = typeof colors.light;
+
