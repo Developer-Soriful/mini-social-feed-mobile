@@ -1,13 +1,11 @@
 import axios from "axios";
 import { storage } from "../../utils/storage";
-import Constants from "expo-constants";
 
 // Resolve local development backend IP dynamically
-const debuggerHost = Constants.expoConfig?.hostUri;
-const hostIp = debuggerHost ? debuggerHost.split(":")[0] : "localhost";
-
+const baseUrl = process.env.BASE_URL;
+console.log("baseUrl", baseUrl);
 // Fallback to localhost if hostIp is not found
-const BASE_URL = `http://${hostIp}:5000/api`;
+const BASE_URL = `${baseUrl}/api`;
 
 export const apiClient = axios.create({
   baseURL: BASE_URL,
@@ -35,6 +33,12 @@ apiClient.interceptors.request.use(
   }
 );
 
+let logoutCallback: (() => void) | null = null;
+
+export const setLogoutCallback = (cb: () => void) => {
+  logoutCallback = cb;
+};
+
 // Interceptor to handle global errors (like 401 Unauthorized logouts)
 apiClient.interceptors.response.use(
   (response) => response,
@@ -43,6 +47,9 @@ apiClient.interceptors.response.use(
       try {
         await storage.removeItem("auth_token");
         await storage.removeItem("auth_user");
+        if (logoutCallback) {
+          logoutCallback();
+        }
       } catch (e) {
         console.error("Error clearing auth items on 401 status:", e);
       }

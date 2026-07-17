@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect } from "react";
 import { storage } from "../utils/storage";
-import { apiClient } from "../services/api/apiClient";
+import { apiClient, setLogoutCallback } from "../services/api/apiClient";
 
 interface User {
   id: string;
@@ -22,17 +22,18 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>({
-    id: "mock-user-id",
-    username: "guestuser",
-    email: "guest@example.com",
-    fcmToken: "mock-fcm-token",
-  });
-  const [token, setToken] = useState<string | null>("mock-jwt-token");
-  const [loading, setLoading] = useState<boolean>(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
 
   // Load active session from storage on app mount
   useEffect(() => {
+    // Sync React Auth State with API client's automatic 401 unauthorized logout
+    setLogoutCallback(() => {
+      setToken(null);
+      setUser(null);
+    });
+
     const loadStorageData = async () => {
       try {
         const storedToken = await storage.getItem("auth_token");
@@ -44,6 +45,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch (error) {
         console.error("Error loading auth data from storage:", error);
+      } finally {
+        setLoading(false);
       }
     };
 
@@ -52,13 +55,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string, fcmToken?: string) => {
     try {
-      const userData = {
-        id: "mock-user-id",
-        username: email.split("@")[0] || "guestuser",
-        email: email,
-        fcmToken: fcmToken || "mock-token",
-      };
-      const jwtToken = "mock-jwt-token";
+      const response = await apiClient.post("/auth/login", {
+        email,
+        password,
+        fcmToken,
+      });
+
+      const { token: jwtToken, user: userData } = response.data.data;
 
       await storage.setItem("auth_token", jwtToken);
       await storage.setItem("auth_user", JSON.stringify(userData));
@@ -66,19 +69,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(jwtToken);
       setUser(userData);
     } catch (error: any) {
-      throw new Error("Login failed");
+      console.warn("Login request failed:", error);
+      let errorMsg = "Login failed. Please check your credentials.";
+      if (error.response?.data?.message) {
+        errorMsg = error.response.data.message;
+      } else if (error.message === "Network Error") {
+        errorMsg = "Cannot connect to the server. Ensure the backend is running and reachable on your network.";
+      } else if (error.message) {
+        errorMsg = error.message;
+      }
+      throw new Error(errorMsg);
     }
   };
 
   const signup = async (username: string, email: string, password: string, fcmToken?: string) => {
     try {
-      const userData = {
-        id: "mock-user-id",
-        username: username,
-        email: email,
-        fcmToken: fcmToken || "mock-token",
-      };
-      const jwtToken = "mock-jwt-token";
+      const response = await apiClient.post("/auth/signup", {
+        username,
+        email,
+        password,
+        fcmToken,
+      });
+
+      const { token: jwtToken, user: userData } = response.data.data;
 
       await storage.setItem("auth_token", jwtToken);
       await storage.setItem("auth_user", JSON.stringify(userData));
@@ -86,7 +99,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(jwtToken);
       setUser(userData);
     } catch (error: any) {
-      throw new Error("Signup failed");
+      console.warn("Signup request failed:", error);
+      let errorMsg = "Signup failed. Please try again.";
+      if (error.response?.data?.message) {
+        errorMsg = error.response.data.message;
+      } else if (error.message === "Network Error") {
+        errorMsg = "Cannot connect to the server. Ensure the backend is running and reachable on your network.";
+      } else if (error.message) {
+        errorMsg = error.message;
+      }
+      throw new Error(errorMsg);
     }
   };
 

@@ -36,7 +36,7 @@ export const registerForPushNotificationsAsync = async (): Promise<string | null
     const tokenData = await Notifications.getDevicePushTokenAsync();
     return tokenData.data;
   } catch (error) {
-    console.error("Error registering for push notifications:", error);
+    console.warn("FCM registration skipped (Expected in dev without google-services.json):", error);
     return null;
   }
 };

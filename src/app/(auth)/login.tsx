@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   StyleSheet,
   View,
@@ -96,23 +96,6 @@ export default function LoginScreen() {
             />
 
             <Button title="Sign In" onPress={handleLogin} loading={loading} style={styles.button} />
-
-            <Button 
-              title="Instant Review Access" 
-              onPress={async () => {
-                setLoading(true);
-                try {
-                  await login("reviewer@example.com", "password123");
-                } catch (e) {
-                  setErrorMsg("Bypass failed");
-                } finally {
-                  setLoading(false);
-                }
-              }} 
-              variant="outline" 
-              style={{ marginTop: 12 }} 
-            />
-
             <View style={styles.footerContainer}>
               <Text color="textSecondary" variant="caption">
                 Don't have an account?{" "}
