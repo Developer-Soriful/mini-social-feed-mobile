@@ -176,9 +176,16 @@ export default function PostDetailsScreen() {
                     <Text variant="body" weight="bold" style={styles.username}>
                       {authorName}
                     </Text>
-                    <Text variant="caption" color="textSecondary" style={styles.headline}>
-                      Member at Mini Social Network
-                    </Text>
+                    {!!(post.author as any)?.headline && (
+                      <Text
+                        variant="caption"
+                        color="textSecondary"
+                        style={styles.headline}
+                        numberOfLines={1}
+                      >
+                        {(post.author as any).headline}
+                      </Text>
+                    )}
                     <Text variant="caption" color="textSecondary">
                       {new Date(post.createdAt).toLocaleDateString()}
                     </Text>

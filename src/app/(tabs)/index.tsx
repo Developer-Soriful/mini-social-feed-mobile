@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   StyleSheet,
   View,
@@ -47,9 +47,13 @@ export default function FeedScreen() {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // Filtering
+  // Filtering — usernameFilter is the live input value; committedFilter is the
+  // submitted search term that drives the actual API call.
   const [usernameFilter, setUsernameFilter] = useState("");
-  const [activeFilter, setActiveFilter] = useState("");
+  const [committedFilter, setCommittedFilter] = useState("");
+  // Stable ref so fetchFeed/handleLoadMore always see the latest committed value
+  // without needing to be recreated as dependencies change.
+  const committedFilterRef = useRef("");
 
   // Comments Modal State
   const [commentsModalVisible, setCommentsModalVisible] = useState(false);
@@ -139,11 +143,15 @@ export default function FeedScreen() {
     { id: "3", title: "Job Update ⚙️", body: "FCM Push Notifications enabled for device", time: "1 day ago" }
   ]);
 
+  // ─── Core fetch — stable, never recreated ────────────────────────────────
+  // Reads filter from ref so it always has the latest committed value without
+  // needing to be listed as a dependency (no stale-closure risk).
   const fetchFeed = useCallback(
-    async (pageNum: number, shouldRefresh = false, filter = activeFilter) => {
+    async (pageNum: number, shouldRefresh = false, filterOverride?: string) => {
+      const filter = filterOverride !== undefined ? filterOverride : committedFilterRef.current;
       try {
         if (pageNum === 1 && !shouldRefresh) setLoading(true);
-        const data = await feedService.getFeed(pageNum, 10, filter);
+        const data = await feedService.getFeed(pageNum, 10, filter || undefined);
 
         if (shouldRefresh || pageNum === 1) {
           setPosts(data.posts);
@@ -160,12 +168,20 @@ export default function FeedScreen() {
         setLoadingMore(false);
       }
     },
-    [activeFilter]
+    [] // intentionally stable — reads live value via committedFilterRef
   );
 
+  // Initial load
   useEffect(() => {
     fetchFeed(1, true);
   }, [fetchFeed]);
+
+  // Re-fetch whenever the committed search filter changes
+  useEffect(() => {
+    committedFilterRef.current = committedFilter;
+    setPage(1);
+    fetchFeed(1, true, committedFilter);
+  }, [committedFilter, fetchFeed]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -177,20 +193,19 @@ export default function FeedScreen() {
     if (!hasMore || loadingMore || loading) return;
     const nextPage = page + 1;
     setPage(nextPage);
-    fetchFeed(nextPage);
+    setLoadingMore(true);
+    fetchFeed(nextPage); // reads committedFilterRef.current internally — always correct
   };
 
+  // Commit the typed search term → triggers the useEffect above
   const handleApplyFilter = () => {
-    setActiveFilter(usernameFilter);
-    setPage(1);
-    fetchFeed(1, true, usernameFilter);
+    const trimmed = usernameFilter.trim();
+    setCommittedFilter(trimmed);
   };
 
   const handleClearFilter = () => {
     setUsernameFilter("");
-    setActiveFilter("");
-    setPage(1);
-    fetchFeed(1, true, "");
+    setCommittedFilter("");
   };
 
   const handleLike = async (postId: string) => {
@@ -298,9 +313,16 @@ export default function FeedScreen() {
               <Text variant="body" weight="bold" style={styles.username}>
                 {authorName}
               </Text>
-              <Text variant="caption" color="textSecondary" style={styles.headline}>
-                Member at Mini Social Network
-              </Text>
+              {!!item.author?.headline && (
+                <Text
+                  variant="caption"
+                  color="textSecondary"
+                  style={styles.headline}
+                  numberOfLines={1}
+                >
+                  {item.author.headline}
+                </Text>
+              )}
               <Text variant="caption" color="textSecondary">
                 {new Date(item.createdAt).toLocaleDateString()}
               </Text>
@@ -388,17 +410,18 @@ export default function FeedScreen() {
           <View style={[styles.searchField, { backgroundColor: colors.background, borderColor: colors.border }]}>
             <Ionicons name="search" size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
             <TextInput
-              placeholder="Search people, posts..."
+              placeholder="Search by username..."
               placeholderTextColor={colors.placeholder}
               style={[styles.searchInput, { color: colors.textPrimary }]}
               value={usernameFilter}
               onChangeText={setUsernameFilter}
               onSubmitEditing={handleApplyFilter}
+              returnKeyType="search"
               autoCapitalize="none"
               autoCorrect={false}
             />
             {usernameFilter ? (
-              <TouchableOpacity onPress={handleClearFilter}>
+              <TouchableOpacity onPress={handleClearFilter} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                 <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
               </TouchableOpacity>
             ) : null}

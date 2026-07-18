@@ -1,169 +1,288 @@
-import React, { useEffect, useState } from "react";
-import { 
-  StyleSheet, 
-  View, 
-  FlatList, 
-  TouchableOpacity, 
-  ActivityIndicator, 
-  ScrollView, 
-  Alert, 
-  Modal, 
-  KeyboardAvoidingView, 
-  TextInput, 
-  Platform 
+/**
+ * ProfileScreen
+ *
+ * Architecture decisions:
+ *  - All profile data comes exclusively from the API (no localStorage).
+ *  - Skeleton placeholders replace spinners during every loading phase.
+ *  - Edit modal handles username + bio updates with client-side validation
+ *    before the network call, giving instant feedback.
+ *  - Post management (edit/delete) is scoped to a dedicated handler block.
+ *  - State is split cleanly: profile state vs post list state vs UI state.
+ */
+
+import { useState, useEffect, useCallback } from "react";
+import {
+  StyleSheet,
+  View,
+  FlatList,
+  ScrollView,
+  TouchableOpacity,
+  Modal,
+  KeyboardAvoidingView,
+  TextInput,
+  Platform,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+
 import { useAuth } from "../../providers/AuthProvider";
 import { useTheme } from "../../providers/ThemeProvider";
 import { Text } from "../../shared/components/ui/Text";
 import { Card } from "../../shared/components/ui/Card";
 import { Button } from "../../shared/components/ui/Button";
 import { Skeleton } from "../../shared/components/ui/Skeleton";
+import { userService, UserProfile, UpdateProfilePayload } from "../../services/api/userService";
 import { feedService, Post } from "../../services/api/feedService";
-import { apiClient, getCleanErrorMessage } from "../../services/api/apiClient";
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { getCleanErrorMessage } from "../../services/api/apiClient";
+
+// ─── Sub-components ───────────────────────────────────────────────────────────
+
+function ProfileHeaderSkeleton({ colors }: { colors: any }) {
+  return (
+    <Card style={styles.profileCard} variant="outlined">
+      <View style={[styles.coverBanner, { backgroundColor: colors.border }]} />
+      <View style={styles.profileInfo}>
+        <Skeleton height={80} width={80} borderRadius={40} style={styles.avatarSkeleton} />
+        <Skeleton height={24} width={150} style={{ marginBottom: 8 }} />
+        <Skeleton height={16} width={220} style={{ marginBottom: 6 }} />
+        <Skeleton height={14} width={160} style={{ marginBottom: 16 }} />
+        <View style={styles.actionRow}>
+          <Skeleton height={34} width={120} borderRadius={17} style={{ marginRight: 10 }} />
+          <Skeleton height={34} width={100} borderRadius={17} />
+        </View>
+      </View>
+    </Card>
+  );
+}
+
+function AboutSkeleton({ colors }: { colors: any }) {
+  return (
+    <Card style={styles.sectionCard} variant="outlined">
+      <Skeleton height={20} width={80} style={{ marginBottom: 12 }} />
+      <Skeleton height={16} style={{ marginBottom: 6 }} />
+      <Skeleton height={16} width="75%" />
+    </Card>
+  );
+}
+
+// ─── Main Screen ──────────────────────────────────────────────────────────────
 
 export default function ProfileScreen() {
   const { logout } = useAuth();
-  const { colors, tokens, isDark, toggleTheme } = useTheme();
+  const { colors, isDark, toggleTheme } = useTheme();
   const router = useRouter();
 
-  const [profileData, setProfileData] = useState<any>(null);
-  const [profileLoading, setProfileLoading] = useState<boolean>(true);
-  const [myPosts, setMyPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
+  // ── Profile State ─────────────────────────────────────────────────────────
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
 
-  // Edit Post State
-  const [editModalVisible, setEditModalVisible] = useState(false);
+  // ── Posts State ───────────────────────────────────────────────────────────
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [postsLoading, setPostsLoading] = useState(true);
+
+  // ── Edit Profile Modal State ──────────────────────────────────────────────
+  const [editProfileVisible, setEditProfileVisible] = useState(false);
+  const [editUsername, setEditUsername] = useState("");
+  const [editBio, setEditBio] = useState("");
+  const [editHeadline, setEditHeadline] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
+
+  // ── Edit Post Modal State ─────────────────────────────────────────────────
+  const [editPostVisible, setEditPostVisible] = useState(false);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
-  const [editText, setEditText] = useState("");
-  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editPostText, setEditPostText] = useState("");
+  const [postSaving, setPostSaving] = useState(false);
 
-  const handlePostOptions = (post: Post) => {
-    Alert.alert(
-      "Manage Post",
-      "Choose an action for this post:",
-      [
-        {
-          text: "Edit Post",
-          onPress: () => {
-            setEditingPost(post);
-            setEditText(post.text);
-            setEditModalVisible(true);
-          },
-        },
-        {
-          text: "Delete Post",
-          style: "destructive",
-          onPress: () => confirmDeletePost(post),
-        },
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-      ]
-    );
+  // ─── Data Fetching ─────────────────────────────────────────────────────────
+
+  const loadProfile = useCallback(async () => {
+    try {
+      setProfileLoading(true);
+      const data = await userService.getProfile();
+      setProfile(data);
+      return data;
+    } catch (err) {
+      Alert.alert("Profile Error", getCleanErrorMessage(err));
+      return null;
+    } finally {
+      setProfileLoading(false);
+    }
+  }, []);
+
+  const loadPosts = useCallback(async (username: string) => {
+    try {
+      setPostsLoading(true);
+      const result = await feedService.getFeed(1, 20, username);
+      setPosts(result.posts);
+    } catch (err) {
+      console.warn("Error loading posts:", err);
+    } finally {
+      setPostsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProfile().then((data) => {
+      if (data?.username) loadPosts(data.username);
+    });
+  }, [loadProfile, loadPosts]);
+
+  // ─── Edit Profile Handlers ─────────────────────────────────────────────────
+
+  const openEditProfile = () => {
+    setEditUsername(profile?.username ?? "");
+    setEditBio(profile?.bio ?? "");
+    setEditHeadline(profile?.headline ?? "");
+    setEditProfileVisible(true);
   };
 
-  const confirmDeletePost = (post: Post) => {
-    Alert.alert(
-      "Delete Post",
-      "Are you sure you want to delete this post? This action cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "Delete", 
-          style: "destructive", 
-          onPress: () => handleDeletePost(post._id) 
-        }
-      ]
-    );
+  const handleSaveProfile = async () => {
+    const trimmedUsername = editUsername.trim();
+    const trimmedBio = editBio.trim();
+
+    // Client-side pre-validation
+    if (trimmedUsername.length > 0 && trimmedUsername.length < 3) {
+      Alert.alert("Validation Error", "Username must be at least 3 characters.");
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]*$/.test(trimmedUsername)) {
+      Alert.alert("Validation Error", "Username can only contain letters, numbers, and underscores.");
+      return;
+    }
+
+    setProfileSaving(true);
+    try {
+      const payload: UpdateProfilePayload = {};
+      if (trimmedUsername && trimmedUsername !== profile?.username) {
+        payload.username = trimmedUsername;
+      }
+      const trimmedHeadline = editHeadline.trim();
+      if (trimmedHeadline !== (profile?.headline ?? "")) {
+        payload.headline = trimmedHeadline;
+      }
+      if (editBio.trim() !== (profile?.bio ?? "")) {
+        payload.bio = editBio.trim();
+      }
+
+      if (Object.keys(payload).length === 0) {
+        setEditProfileVisible(false);
+        return;
+      }
+
+      const updated = await userService.updateProfile(payload);
+      setProfile(updated);
+      setEditProfileVisible(false);
+    } catch (err) {
+      Alert.alert("Update Failed", getCleanErrorMessage(err));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  // ─── Post Management Handlers ──────────────────────────────────────────────
+
+  const handlePostOptions = (post: Post) => {
+    Alert.alert("Manage Post", "Choose an action for this post:", [
+      {
+        text: "Edit Post",
+        onPress: () => {
+          setEditingPost(post);
+          setEditPostText(post.text);
+          setEditPostVisible(true);
+        },
+      },
+      {
+        text: "Delete Post",
+        style: "destructive",
+        onPress: () =>
+          Alert.alert(
+            "Delete Post",
+            "Are you sure? This action cannot be undone.",
+            [
+              { text: "Cancel", style: "cancel" },
+              { text: "Delete", style: "destructive", onPress: () => handleDeletePost(post._id) },
+            ]
+          ),
+      },
+      { text: "Cancel", style: "cancel" },
+    ]);
   };
 
   const handleDeletePost = async (postId: string) => {
     try {
       await feedService.deletePost(postId);
-      setMyPosts((prev) => prev.filter((p) => p._id !== postId));
-      Alert.alert("Success", "Post deleted successfully!");
-    } catch (e) {
-      Alert.alert("Error", getCleanErrorMessage(e));
+      setPosts((prev) => prev.filter((p) => p._id !== postId));
+    } catch (err) {
+      Alert.alert("Error", getCleanErrorMessage(err));
     }
   };
 
-  const handleSaveEdit = async () => {
-    if (!editingPost || !editText.trim()) return;
-    setEditSubmitting(true);
+  const handleSavePost = async () => {
+    if (!editingPost || !editPostText.trim()) return;
+    setPostSaving(true);
     try {
-      const updatedPost = await feedService.updatePost(editingPost._id, editText);
-      setMyPosts((prev) => prev.map((p) => p._id === editingPost._id ? { ...p, text: updatedPost.text } : p));
-      setEditModalVisible(false);
-      Alert.alert("Success", "Post updated successfully!");
-    } catch (e) {
-      Alert.alert("Error", getCleanErrorMessage(e));
+      const updated = await feedService.updatePost(editingPost._id, editPostText);
+      setPosts((prev) => prev.map((p) => (p._id === editingPost._id ? { ...p, text: updated.text } : p)));
+      setEditPostVisible(false);
+    } catch (err) {
+      Alert.alert("Error", getCleanErrorMessage(err));
     } finally {
-      setEditSubmitting(false);
+      setPostSaving(false);
     }
   };
 
-  useEffect(() => {
-    const fetchProfileAndPosts = async () => {
-      try {
-        setProfileLoading(true);
-        setLoading(true);
-        
-        // 1. Fetch user profile from live backend API
-        const profileRes = await apiClient.get("/users/profile");
-        const profile = profileRes.data.data;
-        setProfileData(profile);
-        setProfileLoading(false);
+  // ─── Derived Values ────────────────────────────────────────────────────────
 
-        // 2. Fetch user's posts from live backend API using their profile username
-        if (profile?.username) {
-          const feedData = await feedService.getFeed(1, 10, profile.username);
-          setMyPosts(feedData.posts);
-        }
-      } catch (error) {
-        console.warn("Error loading profile or posts:", error);
-        Alert.alert("Profile Error", getCleanErrorMessage(error));
-      } finally {
-        setProfileLoading(false);
-        setLoading(false);
-      }
-    };
-    fetchProfileAndPosts();
-  }, []);
+  const avatarLetter = profile?.username?.charAt(0).toUpperCase() ?? "U";
+  const displayBio = profile?.bio?.trim()
+    ? profile.bio
+    : "No bio yet. Tap 'Edit Profile' to introduce yourself.";
+
+  // ─── Render: Post Item ─────────────────────────────────────────────────────
 
   const renderPostItem = ({ item }: { item: Post }) => (
-    <Card style={styles.activityCard} variant="outlined">
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-        <TouchableOpacity 
-          activeOpacity={0.85} 
-          onPress={() => router.push(`/post/${item._id}` as any)}
+    <Card style={styles.postCard} variant="outlined">
+      <View style={styles.postRowHeader}>
+        <TouchableOpacity
+          activeOpacity={0.85}
           style={{ flex: 1 }}
+          onPress={() => router.push(`/post/${item._id}` as any)}
         >
           <Text variant="caption" color="textSecondary">
-            Posted • {new Date(item.createdAt).toLocaleDateString()}
+            {new Date(item.createdAt).toLocaleDateString("en-US", {
+              year: "numeric",
+              month: "short",
+              day: "numeric",
+            })}
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity 
-          style={styles.postMenuBtn} 
+        <TouchableOpacity
+          style={styles.postMenuBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           onPress={() => handlePostOptions(item)}
         >
           <Ionicons name="ellipsis-horizontal" size={18} color={colors.textSecondary} />
         </TouchableOpacity>
       </View>
-      <TouchableOpacity 
-        activeOpacity={0.85} 
+
+      <TouchableOpacity
+        activeOpacity={0.85}
         onPress={() => router.push(`/post/${item._id}` as any)}
       >
         <Text variant="body" style={[styles.postText, { color: colors.textPrimary }]}>
           {item.text}
         </Text>
       </TouchableOpacity>
+
       <View style={styles.postMeta}>
         <View style={styles.metaItem}>
-          <Ionicons name="thumbs-up-outline" size={14} color={colors.textSecondary} />
+          <Ionicons
+            name={item.isLiked ? "thumbs-up" : "thumbs-up-outline"}
+            size={13}
+            color={item.isLiked ? colors.primary : colors.textSecondary}
+          />
           <Text variant="caption" color="textSecondary" style={{ marginLeft: 4 }}>
             {item.likesCount}
           </Text>
@@ -178,145 +297,240 @@ export default function ProfileScreen() {
     </Card>
   );
 
+  // ─── Render ────────────────────────────────────────────────────────────────
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={["top", "left", "right"]}>
-      <ScrollView contentContainerStyle={styles.scrollContainer}>
+      <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
 
-        {/* LinkedIn Header Profile Card */}
+        {/* ── Profile Header Card ── */}
         {profileLoading ? (
-          <Card style={styles.profileHeaderCard} variant="outlined">
-            <View style={[styles.coverBanner, { backgroundColor: colors.border }]} />
-            <View style={styles.profileInfoContainer}>
-              <Skeleton 
-                height={80} 
-                width={80} 
-                borderRadius={40} 
-                style={{ 
-                  marginTop: -40, 
-                  marginBottom: 10, 
-                  borderWidth: 4, 
-                  borderColor: colors.surface 
-                }} 
-              />
-              <Skeleton height={24} width={150} style={{ marginBottom: 8 }} />
-              <Skeleton height={16} width={250} style={{ marginBottom: 6 }} />
-              <Skeleton height={14} width={180} style={{ marginBottom: 16 }} />
-              <View style={styles.actionRow}>
-                <Skeleton height={32} width={110} borderRadius={16} style={{ marginRight: 8 }} />
-                <Skeleton height={32} width={100} borderRadius={16} />
-              </View>
-            </View>
-          </Card>
+          <ProfileHeaderSkeleton colors={colors} />
         ) : (
-          <Card style={styles.profileHeaderCard} variant="outlined">
-            {/* Cover Photo Banner */}
+          <Card style={styles.profileCard} variant="outlined">
             <View style={[styles.coverBanner, { backgroundColor: colors.primary }]} />
-
-            <View style={styles.profileInfoContainer}>
-              {/* Overlapping Avatar */}
+            <View style={styles.profileInfo}>
               <View style={[styles.avatarLarge, { borderColor: colors.surface }]}>
                 <Text variant="heading" weight="bold" style={styles.avatarText}>
-                  {profileData?.username?.substring(0, 1).toUpperCase() || "U"}
+                  {avatarLetter}
                 </Text>
               </View>
 
-              <Text variant="title" weight="bold" style={styles.fullName}>
-                @{profileData?.username || "guestuser"}
-              </Text>
-              <Text variant="body" color="textSecondary" style={styles.headline}>
-                Software Enthusiast & Member of Mini Social Network
-              </Text>
-              <Text variant="caption" color="textDisabled" style={styles.location}>
-                San Francisco Bay Area • Contact info
+              <Text variant="title" weight="bold" style={styles.displayName}>
+                @{profile?.username ?? "guestuser"}
               </Text>
 
-              {/* LinkedIn style CTA Action Buttons */}
-              <View style={styles.actionRow}>
-                <TouchableOpacity
-                  style={[styles.primaryCTA, { backgroundColor: colors.primary }]}
-                  onPress={toggleTheme}
+              {/* Headline — LinkedIn-style professional tagline */}
+              <TouchableOpacity activeOpacity={0.75} onPress={openEditProfile}>
+                <Text
+                  variant="body"
+                  style={[
+                    styles.headlineText,
+                    {
+                      color: profile?.headline?.trim()
+                        ? colors.textPrimary
+                        : colors.textSecondary,
+                      fontStyle: profile?.headline?.trim() ? "normal" : "italic",
+                    },
+                  ]}
                 >
-                  <Ionicons name={isDark ? "sunny-outline" : "moon-outline"} size={16} color="#FFFFFF" />
-                  <Text variant="caption" color="#FFFFFF" weight="bold" style={{ marginLeft: 6 }}>
-                    {isDark ? "Light Mode" : "Dark Mode"}
+                  {profile?.headline?.trim() || "Add a headline — what do you do?"}
+                </Text>
+              </TouchableOpacity>
+
+              <Text variant="caption" color="textSecondary" style={styles.emailText}>
+                {profile?.email}
+              </Text>
+
+              <View style={styles.actionRow}>
+                {/* Edit Profile */}
+                <TouchableOpacity
+                  style={[styles.ctaPrimary, { backgroundColor: colors.primary }]}
+                  onPress={openEditProfile}
+                >
+                  <Ionicons name="pencil-outline" size={15} color="#FFF" />
+                  <Text variant="caption" weight="bold" style={{ color: "#FFF", marginLeft: 6 }}>
+                    Edit Profile
                   </Text>
                 </TouchableOpacity>
 
+                {/* Dark / Light toggle */}
                 <TouchableOpacity
-                  style={[styles.secondaryCTA, { borderColor: colors.primary }]}
+                  style={[styles.ctaSecondary, { borderColor: colors.border }]}
+                  onPress={toggleTheme}
+                >
+                  <Ionicons
+                    name={isDark ? "sunny-outline" : "moon-outline"}
+                    size={15}
+                    color={colors.textSecondary}
+                  />
+                </TouchableOpacity>
+
+                {/* Sign Out */}
+                <TouchableOpacity
+                  style={[styles.ctaSecondary, { borderColor: colors.border }]}
                   onPress={logout}
                 >
-                  <Ionicons name="log-out-outline" size={16} color={colors.primary} />
-                  <Text variant="caption" color="primary" weight="bold" style={{ marginLeft: 6 }}>
-                    Sign Out
-                  </Text>
+                  <Ionicons name="log-out-outline" size={15} color={colors.error ?? "#EF4444"} />
                 </TouchableOpacity>
               </View>
             </View>
           </Card>
         )}
 
-        {/* LinkedIn-style About card */}
+        {/* ── About Card ── */}
         {profileLoading ? (
-          <Card style={styles.aboutCard} variant="outlined">
-            <Skeleton height={20} width={80} style={{ marginBottom: 12 }} />
-            <Skeleton height={16} style={{ marginBottom: 6 }} />
-            <Skeleton height={16} width="80%" />
-          </Card>
+          <AboutSkeleton colors={colors} />
         ) : (
-          <Card style={styles.aboutCard} variant="outlined">
-            <Text variant="subheading" weight="bold" style={styles.cardTitle}>
-              About
-            </Text>
-            <Text variant="body" color="textSecondary" style={styles.aboutText}>
-              Passionate developer building responsive interfaces and clean modular services. Currently reviewing the Mini Social Feed App UI/UX layouts.
+          <Card style={styles.sectionCard} variant="outlined">
+            <View style={styles.sectionHeader}>
+              <Text variant="subheading" weight="bold">About</Text>
+              <TouchableOpacity hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }} onPress={openEditProfile}>
+                <Ionicons name="pencil-outline" size={16} color={colors.primary} />
+              </TouchableOpacity>
+            </View>
+            <Text
+              variant="body"
+              style={[
+                styles.bioText,
+                { color: profile?.bio?.trim() ? colors.textPrimary : colors.textSecondary },
+              ]}
+            >
+              {displayBio}
             </Text>
           </Card>
         )}
 
-        {/* LinkedIn-style Activity Section */}
-        <Card style={styles.activitySectionCard} variant="outlined">
-          <Text variant="subheading" weight="bold" style={styles.cardTitle}>
-            Activity
-          </Text>
-          <Text variant="caption" color="textSecondary" style={{ marginBottom: 12 }}>
-            Your shared updates and interactions
-          </Text>
+        {/* ── Activity / Posts Card ── */}
+        <Card style={styles.sectionCard} variant="outlined">
+          <View style={styles.sectionHeader}>
+            <Text variant="subheading" weight="bold">Activity</Text>
+            <Text variant="caption" color="textSecondary">
+              {posts.length} {posts.length === 1 ? "post" : "posts"}
+            </Text>
+          </View>
 
-          {loading ? (
-            <View>
-              <Skeleton height={80} style={{ marginBottom: 8, borderRadius: 6 }} />
-              <Skeleton height={80} style={{ marginBottom: 8, borderRadius: 6 }} />
-            </View>
+          {postsLoading ? (
+            <>
+              <Skeleton height={76} style={{ marginBottom: 8, borderRadius: 6 }} />
+              <Skeleton height={76} style={{ borderRadius: 6 }} />
+            </>
           ) : (
             <FlatList
-              data={myPosts}
+              data={posts}
               renderItem={renderPostItem}
               keyExtractor={(item) => item._id}
               scrollEnabled={false}
               ListEmptyComponent={
                 <View style={styles.emptyState}>
-                  <Text color="textSecondary">You haven't posted any updates yet.</Text>
+                  <Ionicons name="document-text-outline" size={32} color={colors.textDisabled} />
+                  <Text variant="body" color="textSecondary" style={{ marginTop: 8 }}>
+                    No posts yet. Share something!
+                  </Text>
                 </View>
               }
             />
           )}
         </Card>
-
       </ScrollView>
 
-      {/* Edit Post Modal */}
-      <Modal visible={editModalVisible} animationType="fade" transparent>
+      {/* ── Edit Profile Modal ── */}
+      <Modal visible={editProfileVisible} animationType="slide" transparent>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={styles.backdrop}
+            onPress={() => setEditProfileVisible(false)}
+          />
+          <View style={[styles.sheet, { backgroundColor: colors.surface }]}>
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+
+            <View style={styles.sheetHeader}>
+              <Text variant="heading" weight="bold">Edit Profile</Text>
+              <TouchableOpacity onPress={() => setEditProfileVisible(false)}>
+                <Ionicons name="close" size={22} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Username Field */}
+            <Text variant="caption" weight="bold" style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+              USERNAME
+            </Text>
+            <TextInput
+              style={[styles.fieldInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
+              value={editUsername}
+              onChangeText={setEditUsername}
+              placeholder="e.g. johndoe_42"
+              placeholderTextColor={colors.placeholder}
+              autoCapitalize="none"
+              maxLength={30}
+            />
+
+            {/* Headline Field */}
+            <Text variant="caption" weight="bold" style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+              HEADLINE
+            </Text>
+            <TextInput
+              style={[styles.fieldInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
+              value={editHeadline}
+              onChangeText={setEditHeadline}
+              placeholder="e.g. Full-Stack Engineer · Open to Work"
+              placeholderTextColor={colors.placeholder}
+              maxLength={120}
+              returnKeyType="done"
+            />
+            <Text variant="caption" color="textSecondary" style={{ textAlign: "right", marginTop: -10, marginBottom: 14 }}>
+              {editHeadline.length}/120
+            </Text>
+
+            {/* Bio Field */}
+            <Text variant="caption" weight="bold" style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+              BIO
+            </Text>
+            <TextInput
+              style={[styles.fieldInput, styles.bioInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
+              value={editBio}
+              onChangeText={setEditBio}
+              placeholder="Tell the world about yourself..."
+              placeholderTextColor={colors.placeholder}
+              multiline
+              maxLength={300}
+              textAlignVertical="top"
+            />
+            <Text variant="caption" color="textSecondary" style={{ textAlign: "right", marginTop: 4, marginBottom: 16 }}>
+              {editBio.length}/300
+            </Text>
+
+            <Button
+              title="Save Changes"
+              onPress={handleSaveProfile}
+              loading={profileSaving}
+              disabled={profileSaving}
+              style={{ borderRadius: 8 }}
+            />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ── Edit Post Modal ── */}
+      <Modal visible={editPostVisible} animationType="fade" transparent>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "padding"}
           style={styles.modalOverlay}
         >
-          <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setEditModalVisible(false)} />
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, height: 260 }]}>
+          <TouchableOpacity
+            activeOpacity={1}
+            style={styles.backdrop}
+            onPress={() => setEditPostVisible(false)}
+          />
+          <View style={[styles.sheet, { backgroundColor: colors.surface, height: 280 }]}>
             <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
-            <View style={styles.modalHeader}>
+            <View style={styles.sheetHeader}>
               <Text variant="heading" weight="bold">Edit Post</Text>
-              <TouchableOpacity onPress={() => setEditModalVisible(false)}>
+              <TouchableOpacity onPress={() => setEditPostVisible(false)}>
                 <Ionicons name="close" size={22} color={colors.textPrimary} />
               </TouchableOpacity>
             </View>
@@ -326,20 +540,18 @@ export default function ProfileScreen() {
               maxLength={500}
               placeholder="Update your post content..."
               placeholderTextColor={colors.placeholder}
-              style={[styles.editInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
-              value={editText}
-              onChangeText={setEditText}
+              style={[styles.fieldInput, styles.postEditInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
+              value={editPostText}
+              onChangeText={setEditPostText}
             />
 
-            <View style={styles.editActionRow}>
-              <Button
-                title="Save Changes"
-                onPress={handleSaveEdit}
-                loading={editSubmitting}
-                disabled={!editText.trim() || editSubmitting}
-                style={{ flex: 1 }}
-              />
-            </View>
+            <Button
+              title="Save Changes"
+              onPress={handleSavePost}
+              loading={postSaving}
+              disabled={!editPostText.trim() || postSaving}
+              style={{ borderRadius: 8 }}
+            />
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -347,28 +559,17 @@ export default function ProfileScreen() {
   );
 }
 
+// ─── Styles ───────────────────────────────────────────────────────────────────
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scrollContainer: {
-    padding: 8,
-  },
-  profileHeaderCard: {
-    padding: 0,
-    overflow: "hidden",
-    marginBottom: 8,
-    borderRadius: 8,
-  },
-  coverBanner: {
-    height: 90,
-    opacity: 0.85,
-  },
-  profileInfoContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-    position: "relative",
-  },
+  container: { flex: 1 },
+  scrollContainer: { padding: 8, paddingBottom: 32 },
+
+  // Profile Header Card
+  profileCard: { padding: 0, overflow: "hidden", marginBottom: 8, borderRadius: 10 },
+  coverBanner: { height: 96, opacity: 0.9 },
+  profileInfo: { paddingHorizontal: 16, paddingBottom: 20 },
+  avatarSkeleton: { marginTop: -40, marginBottom: 10 },
   avatarLarge: {
     width: 80,
     height: 80,
@@ -380,99 +581,61 @@ const styles = StyleSheet.create({
     marginTop: -40,
     marginBottom: 10,
   },
-  avatarText: {
-    color: "#FFFFFF",
-    fontSize: 32,
-  },
-  fullName: {
-    fontSize: 20,
-  },
-  headline: {
-    marginTop: 2,
-    fontSize: 14,
-    lineHeight: 18,
-  },
-  location: {
-    marginTop: 4,
-    fontSize: 12,
-  },
-  actionRow: {
-    flexDirection: "row",
-    marginTop: 16,
-  },
-  primaryCTA: {
+  avatarText: { color: "#FFFFFF", fontSize: 32 },
+  displayName: { fontSize: 20, marginBottom: 4 },
+  headlineText: { fontSize: 14, lineHeight: 20, marginBottom: 6 },
+  emailText: { fontSize: 13, marginTop: 2, marginBottom: 16 },
+
+  // Action Buttons
+  actionRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  ctaPrimary: {
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 8,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     borderRadius: 99,
-    marginRight: 8,
   },
-  secondaryCTA: {
-    flexDirection: "row",
-    alignItems: "center",
+  ctaSecondary: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
-    borderRadius: 99,
-  },
-  aboutCard: {
-    padding: 16,
-    marginBottom: 8,
-    borderRadius: 8,
-  },
-  cardTitle: {
-    fontSize: 16,
-    marginBottom: 8,
-  },
-  aboutText: {
-    lineHeight: 20,
-  },
-  activitySectionCard: {
-    padding: 16,
-    borderRadius: 8,
-    marginBottom: 16,
-  },
-  activityCard: {
-    padding: 12,
-    marginBottom: 8,
-    borderRadius: 6,
-    backgroundColor: "transparent",
-  },
-  postText: {
-    lineHeight: 18,
-    fontSize: 14,
-  },
-  postMeta: {
-    flexDirection: "row",
-    marginTop: 8,
-  },
-  metaItem: {
-    flexDirection: "row",
     alignItems: "center",
-    marginRight: 16,
+    justifyContent: "center",
   },
-  emptyState: {
+
+  // Section Cards
+  sectionCard: { padding: 16, marginBottom: 8, borderRadius: 10 },
+  sectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 32,
+    marginBottom: 10,
   },
-  postMenuBtn: {
-    padding: 6,
-    marginRight: -4,
-    marginTop: -4,
-  },
+  bioText: { lineHeight: 21, fontSize: 14 },
+
+  // Post Items
+  postCard: { padding: 12, marginBottom: 8, borderRadius: 6, backgroundColor: "transparent" },
+  postRowHeader: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
+  postMenuBtn: { padding: 4 },
+  postText: { lineHeight: 20, fontSize: 14 },
+  postMeta: { flexDirection: "row", marginTop: 8, gap: 16 },
+  metaItem: { flexDirection: "row", alignItems: "center" },
+
+  // Empty State
+  emptyState: { alignItems: "center", paddingVertical: 36 },
+
+  // Modal / Sheet
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.5)",
     justifyContent: "flex-end",
   },
-  backdrop: {
-    flex: 1,
-  },
-  modalContent: {
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
+  backdrop: { flex: 1 },
+  sheet: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
     paddingTop: 8,
   },
   sheetHandle: {
@@ -480,25 +643,25 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     alignSelf: "center",
-    marginBottom: 12,
+    marginBottom: 16,
   },
-  modalHeader: {
+  sheetHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 16,
+    marginBottom: 20,
   },
-  editInput: {
+
+  // Form Fields
+  fieldLabel: { fontSize: 11, letterSpacing: 0.8, marginBottom: 6 },
+  fieldInput: {
     borderWidth: 1,
     borderRadius: 8,
-    padding: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     fontSize: 15,
-    height: 110,
-    textAlignVertical: "top",
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  editActionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
+  bioInput: { height: 90, textAlignVertical: "top" },
+  postEditInput: { height: 120, textAlignVertical: "top" },
 });

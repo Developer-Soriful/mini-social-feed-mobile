@@ -2,6 +2,7 @@ export interface PostAuthor {
   _id: string;
   username: string;
   email: string;
+  headline?: string;
   fcmToken?: string;
 }
 
