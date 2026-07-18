@@ -95,6 +95,9 @@ export default function ProfileScreen() {
   const [editPostText, setEditPostText] = useState("");
   const [postSaving, setPostSaving] = useState(false);
 
+  // ── Logout Confirmation Modal State ───────────────────────────────────────
+  const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+
   // ─── Data Fetching ─────────────────────────────────────────────────────────
 
   const loadProfile = useCallback(async () => {
@@ -114,7 +117,7 @@ export default function ProfileScreen() {
   const loadPosts = useCallback(async (username: string) => {
     try {
       setPostsLoading(true);
-      const result = await feedService.getFeed(1, 20, username);
+      const result = await feedService.getFeed(1, 20, username, true);
       setPosts(result.posts);
     } catch (err) {
       console.warn("Error loading posts:", err);
@@ -369,7 +372,7 @@ export default function ProfileScreen() {
                 {/* Sign Out */}
                 <TouchableOpacity
                   style={[styles.ctaSecondary, { borderColor: colors.border }]}
-                  onPress={logout}
+                  onPress={() => setLogoutModalVisible(true)}
                 >
                   <Ionicons name="log-out-outline" size={15} color={colors.error ?? "#EF4444"} />
                 </TouchableOpacity>
@@ -554,6 +557,48 @@ export default function ProfileScreen() {
             />
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ── Logout Confirmation Modal ── */}
+      <Modal visible={logoutModalVisible} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity
+            activeOpacity={1}
+            style={styles.backdrop}
+            onPress={() => setLogoutModalVisible(false)}
+          />
+          <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: 24 }]}>
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+
+            <View style={{ alignItems: "center", marginVertical: 16 }}>
+              <Ionicons name="log-out-outline" size={44} color={colors.error ?? "#EF4444"} />
+              <Text variant="heading" weight="bold" style={{ marginTop: 12, textAlign: "center" }}>
+                Confirm Sign Out
+              </Text>
+              <Text variant="body" color="textSecondary" style={{ marginTop: 8, textAlign: "center", paddingHorizontal: 16 }}>
+                Are you sure you want to log out of your account?
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 12 }}>
+              <Button
+                title="Cancel"
+                onPress={() => setLogoutModalVisible(false)}
+                variant="outline"
+                style={{ flex: 1, marginRight: 8 }}
+              />
+              <Button
+                title="Log Out"
+                onPress={() => {
+                  setLogoutModalVisible(false);
+                  logout();
+                }}
+                variant="danger"
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );

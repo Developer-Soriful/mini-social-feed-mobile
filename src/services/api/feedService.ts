@@ -33,9 +33,9 @@ export interface Comment {
 import { apiClient } from "./apiClient";
 
 export const feedService = {
-  getFeed: async (page = 1, limit = 10, username?: string): Promise<{ posts: Post[]; total: number; page: number; limit: number }> => {
+  getFeed: async (page = 1, limit = 10, username?: string, strict?: boolean): Promise<{ posts: Post[]; total: number; page: number; limit: number }> => {
     const response = await apiClient.get("/posts", {
-      params: { page, limit, username },
+      params: { page, limit, username, strict },
     });
     return response.data.data;
   },

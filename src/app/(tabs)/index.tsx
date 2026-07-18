@@ -24,6 +24,8 @@ import { feedService, Post, Comment } from "../../services/api/feedService";
 import { getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
 import { notificationService, DBNotification } from "../../services/api/notificationService";
+import { useFeed } from "../../hooks/useFeed";
+import { useNotifications } from "../../hooks/useNotifications";
 
 const getAvatarColor = (username: string) => {
   const colorsList = ["#0077B5", "#004182", "#313D4B", "#56687A", "#0084B1", "#02587F"];
@@ -40,18 +42,43 @@ export default function FeedScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
-  // Feed State
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  // Notifications State & Logic Hook
+  const {
+    notifications,
+    notificationsLoading,
+    notificationsModalVisible,
+    setNotificationsModalVisible,
+    fetchNotificationsCount,
+    handleOpenNotifications,
+    handlePressNotification,
+    handleDeleteNotification,
+  } = useNotifications();
 
-  // submitted search term that drives the actual API call.
-  const [usernameFilter, setUsernameFilter] = useState("");
-  const [committedFilter, setCommittedFilter] = useState("");
-  const committedFilterRef = useRef("");
+  // Feed State & Logic Hook
+  const {
+    posts,
+    setPosts,
+    loading,
+    refreshing,
+    loadingMore,
+    hasMore,
+    usernameFilter,
+    setUsernameFilter,
+    handleClearFilter,
+    handleApplyFilter,
+    handleRefresh,
+    handleLoadMore,
+    handleLike,
+    handleDeletePost,
+    handleSaveEdit,
+    editModalVisible,
+    setEditModalVisible,
+    editingPost,
+    setEditingPost,
+    editText,
+    setEditText,
+    editSubmitting,
+  } = useFeed(fetchNotificationsCount);
 
   // Comments Modal State
   const [commentsModalVisible, setCommentsModalVisible] = useState(false);
@@ -60,12 +87,6 @@ export default function FeedScreen() {
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [newCommentText, setNewCommentText] = useState("");
   const [commentSubmitting, setCommentSubmitting] = useState(false);
-
-  // Edit Post State
-  const [editModalVisible, setEditModalVisible] = useState(false);
-  const [editingPost, setEditingPost] = useState<Post | null>(null);
-  const [editText, setEditText] = useState("");
-  const [editSubmitting, setEditSubmitting] = useState(false);
 
   const handlePostOptions = (post: Post) => {
     Alert.alert(
@@ -108,183 +129,7 @@ export default function FeedScreen() {
     );
   };
 
-  const handleDeletePost = async (postId: string) => {
-    try {
-      await feedService.deletePost(postId);
-      setPosts((prev) => prev.filter((p) => p._id !== postId));
-      Alert.alert("Success", "Post deleted successfully!");
-    } catch (e) {
-      Alert.alert("Error", getCleanErrorMessage(e));
-    }
-  };
 
-  const handleSaveEdit = async () => {
-    if (!editingPost || !editText.trim()) return;
-    setEditSubmitting(true);
-    try {
-      const updatedPost = await feedService.updatePost(editingPost._id, editText);
-      setPosts((prev) => prev.map((p) => p._id === editingPost._id ? { ...p, text: updatedPost.text } : p));
-      setEditModalVisible(false);
-      Alert.alert("Success", "Post updated successfully!");
-    } catch (e) {
-      Alert.alert("Error", getCleanErrorMessage(e));
-    } finally {
-      setEditSubmitting(false);
-    }
-  };
-
-  // Notifications State
-  const [notificationsModalVisible, setNotificationsModalVisible] = useState(false);
-  const [notifications, setNotifications] = useState<DBNotification[]>([]);
-  const [notificationsLoading, setNotificationsLoading] = useState(false);
-
-  const fetchNotificationsCount = async () => {
-    try {
-      const list = await notificationService.getNotifications();
-      setNotifications(list);
-    } catch (e) {
-      console.warn("Error fetching notifications count:", e);
-    }
-  };
-
-  useEffect(() => {
-    fetchNotificationsCount();
-    // Poll for notifications count every 30 seconds
-    const interval = setInterval(fetchNotificationsCount, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const handleOpenNotifications = async () => {
-    setNotificationsModalVisible(true);
-    setNotificationsLoading(true);
-    try {
-      const list = await notificationService.getNotifications();
-      setNotifications(list);
-      // Mark all as read after fetching them
-      if (list.some((n) => !n.isRead)) {
-        await notificationService.markAsRead();
-        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      }
-    } catch (e) {
-      console.warn("Error fetching notifications:", e);
-    } finally {
-      setNotificationsLoading(false);
-    }
-  };
-
-  const handlePressNotification = (item: DBNotification) => {
-    setNotificationsModalVisible(false);
-    if (item.post && item.post._id) {
-      router.push(`/post/${item.post._id}` as any);
-    } else {
-      Alert.alert("Post Not Available", "This post is no longer available.");
-    }
-  };
-
-  const handleDeleteNotification = async (notificationId: string) => {
-    try {
-      await notificationService.deleteNotification(notificationId);
-      setNotifications((prev) => prev.filter((n) => n._id !== notificationId));
-    } catch (e) {
-      Alert.alert("Delete Notification Error", getCleanErrorMessage(e));
-    }
-  };
-
-  const fetchFeed = useCallback(
-    async (pageNum: number, shouldRefresh = false, filterOverride?: string) => {
-      const filter = filterOverride !== undefined ? filterOverride : committedFilterRef.current;
-      try {
-        if (pageNum === 1 && !shouldRefresh) setLoading(true);
-        const data = await feedService.getFeed(pageNum, 10, filter || undefined);
-
-        if (shouldRefresh || pageNum === 1) {
-          setPosts(data.posts);
-        } else {
-          setPosts((prev) => [...prev, ...data.posts]);
-        }
-        setHasMore(data.posts.length === 10);
-      } catch (error) {
-        console.warn("Error fetching feed:", error);
-        Alert.alert("Feed Error", getCleanErrorMessage(error));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    fetchFeed(1, true);
-  }, [fetchFeed]);
-
-  // Refetch whenever the committed search filter changes
-  useEffect(() => {
-    committedFilterRef.current = committedFilter;
-    setPage(1);
-    fetchFeed(1, true, committedFilter);
-  }, [committedFilter, fetchFeed]);
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-    setPage(1);
-    fetchFeed(1, true);
-    fetchNotificationsCount();
-  };
-
-  const handleLoadMore = () => {
-    if (!hasMore || loadingMore || loading) return;
-    const nextPage = page + 1;
-    setPage(nextPage);
-    setLoadingMore(true);
-    fetchFeed(nextPage);
-  };
-
-  const handleApplyFilter = () => {
-    const trimmed = usernameFilter.trim();
-    setCommittedFilter(trimmed);
-  };
-
-  const handleClearFilter = () => {
-    setUsernameFilter("");
-    setCommittedFilter("");
-  };
-
-  const handleLike = async (postId: string) => {
-    setPosts((prevPosts) =>
-      prevPosts.map((post) => {
-        if (post._id === postId) {
-          return {
-            ...post,
-            likesCount: post.isLiked ? post.likesCount - 1 : post.likesCount + 1,
-            isLiked: !post.isLiked,
-          };
-        }
-        return post;
-      })
-    );
-
-    try {
-      await feedService.toggleLike(postId);
-    } catch (error) {
-      console.warn("Error liking post:", error);
-      Alert.alert("Like Error", getCleanErrorMessage(error));
-      // Revert optimistic update on failure
-      setPosts((prevPosts) =>
-        prevPosts.map((post) => {
-          if (post._id === postId) {
-            return {
-              ...post,
-              likesCount: post.isLiked ? post.likesCount - 1 : post.likesCount + 1,
-              isLiked: !post.isLiked,
-            };
-          }
-          return post;
-        })
-      );
-    }
-  };
 
   const handleOpenComments = async (post: Post) => {
     setSelectedPost(post);
@@ -445,50 +290,48 @@ export default function FeedScreen() {
     );
   };
 
-  const renderHeader = () => (
-    <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
-      <View style={styles.topRow}>
-        <View style={styles.searchBarContainer}>
-          <View style={[styles.searchField, { backgroundColor: colors.background, borderColor: colors.border }]}>
-            <Ionicons name="search" size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
-            <TextInput
-              placeholder="Search by username..."
-              placeholderTextColor={colors.placeholder}
-              style={[styles.searchInput, { color: colors.textPrimary }]}
-              value={usernameFilter}
-              onChangeText={setUsernameFilter}
-              onSubmitEditing={handleApplyFilter}
-              returnKeyType="search"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {usernameFilter ? (
-              <TouchableOpacity onPress={handleClearFilter} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        </View>
-
-        {/* Notifications Bell Button */}
-        <TouchableOpacity
-          activeOpacity={tokens.opacity.active}
-          onPress={handleOpenNotifications}
-          style={[styles.notificationsBtn]}
-        >
-          <Ionicons name="notifications" size={22} color={colors.textSecondary} />
-          {notifications.some((n) => !n.isRead) && (
-            <View style={[styles.badgeIndicator, { backgroundColor: colors.error }]} />
-          )}
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={["top", "left", "right"]}>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
-      {renderHeader()}
+      
+      {/* Header section inlined directly to prevent keyboard focus loss */}
+      <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
+        <View style={styles.topRow}>
+          <View style={styles.searchBarContainer}>
+            <View style={[styles.searchField, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <Ionicons name="search" size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
+              <TextInput
+                placeholder="Search by username..."
+                placeholderTextColor={colors.placeholder}
+                style={[styles.searchInput, { color: colors.textPrimary }]}
+                value={usernameFilter}
+                onChangeText={setUsernameFilter}
+                onSubmitEditing={handleApplyFilter}
+                returnKeyType="search"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              {usernameFilter ? (
+                <TouchableOpacity onPress={handleClearFilter} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Notifications Bell Button */}
+          <TouchableOpacity
+            activeOpacity={tokens.opacity.active}
+            onPress={handleOpenNotifications}
+            style={[styles.notificationsBtn]}
+          >
+            <Ionicons name="notifications" size={22} color={colors.textSecondary} />
+            {notifications.some((n) => !n.isRead) && (
+              <View style={[styles.badgeIndicator, { backgroundColor: colors.error }]} />
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
 
       {loading && posts.length === 0 ? (
         <View style={{ padding: 12 }}>
