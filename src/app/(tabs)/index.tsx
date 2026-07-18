@@ -23,6 +23,7 @@ import { Card } from "../../shared/components/ui/Card";
 import { feedService, Post, Comment } from "../../services/api/feedService";
 import { getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
+import { notificationService, DBNotification } from "../../services/api/notificationService";
 
 const getAvatarColor = (username: string) => {
   const colorsList = ["#0077B5", "#004182", "#313D4B", "#56687A", "#0084B1", "#02587F"];
@@ -47,12 +48,9 @@ export default function FeedScreen() {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // Filtering — usernameFilter is the live input value; committedFilter is the
   // submitted search term that drives the actual API call.
   const [usernameFilter, setUsernameFilter] = useState("");
   const [committedFilter, setCommittedFilter] = useState("");
-  // Stable ref so fetchFeed/handleLoadMore always see the latest committed value
-  // without needing to be recreated as dependencies change.
   const committedFilterRef = useRef("");
 
   // Comments Modal State
@@ -135,17 +133,63 @@ export default function FeedScreen() {
     }
   };
 
-  // Notifications Modal State
+  // Notifications State
   const [notificationsModalVisible, setNotificationsModalVisible] = useState(false);
-  const [mockNotifications] = useState([
-    { id: "1", title: "Reaction on post! 👍", body: "alex liked your update", time: "2 min ago" },
-    { id: "2", title: "New Comment! 💬", body: "sarah commented: \"Awesome layout!\"", time: "1 hour ago" },
-    { id: "3", title: "Job Update ⚙️", body: "FCM Push Notifications enabled for device", time: "1 day ago" }
-  ]);
+  const [notifications, setNotifications] = useState<DBNotification[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
 
-  // ─── Core fetch — stable, never recreated ────────────────────────────────
-  // Reads filter from ref so it always has the latest committed value without
-  // needing to be listed as a dependency (no stale-closure risk).
+  const fetchNotificationsCount = async () => {
+    try {
+      const list = await notificationService.getNotifications();
+      setNotifications(list);
+    } catch (e) {
+      console.warn("Error fetching notifications count:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchNotificationsCount();
+    // Poll for notifications count every 30 seconds
+    const interval = setInterval(fetchNotificationsCount, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleOpenNotifications = async () => {
+    setNotificationsModalVisible(true);
+    setNotificationsLoading(true);
+    try {
+      const list = await notificationService.getNotifications();
+      setNotifications(list);
+      // Mark all as read after fetching them
+      if (list.some((n) => !n.isRead)) {
+        await notificationService.markAsRead();
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      }
+    } catch (e) {
+      console.warn("Error fetching notifications:", e);
+    } finally {
+      setNotificationsLoading(false);
+    }
+  };
+
+  const handlePressNotification = (item: DBNotification) => {
+    setNotificationsModalVisible(false);
+    if (item.post && item.post._id) {
+      router.push(`/post/${item.post._id}` as any);
+    } else {
+      Alert.alert("Post Not Available", "This post is no longer available.");
+    }
+  };
+
+  const handleDeleteNotification = async (notificationId: string) => {
+    try {
+      await notificationService.deleteNotification(notificationId);
+      setNotifications((prev) => prev.filter((n) => n._id !== notificationId));
+    } catch (e) {
+      Alert.alert("Delete Notification Error", getCleanErrorMessage(e));
+    }
+  };
+
   const fetchFeed = useCallback(
     async (pageNum: number, shouldRefresh = false, filterOverride?: string) => {
       const filter = filterOverride !== undefined ? filterOverride : committedFilterRef.current;
@@ -168,15 +212,14 @@ export default function FeedScreen() {
         setLoadingMore(false);
       }
     },
-    [] // intentionally stable — reads live value via committedFilterRef
+    []
   );
 
-  // Initial load
   useEffect(() => {
     fetchFeed(1, true);
   }, [fetchFeed]);
 
-  // Re-fetch whenever the committed search filter changes
+  // Refetch whenever the committed search filter changes
   useEffect(() => {
     committedFilterRef.current = committedFilter;
     setPage(1);
@@ -187,6 +230,7 @@ export default function FeedScreen() {
     setRefreshing(true);
     setPage(1);
     fetchFeed(1, true);
+    fetchNotificationsCount();
   };
 
   const handleLoadMore = () => {
@@ -194,10 +238,9 @@ export default function FeedScreen() {
     const nextPage = page + 1;
     setPage(nextPage);
     setLoadingMore(true);
-    fetchFeed(nextPage); // reads committedFilterRef.current internally — always correct
+    fetchFeed(nextPage);
   };
 
-  // Commit the typed search term → triggers the useEffect above
   const handleApplyFilter = () => {
     const trimmed = usernameFilter.trim();
     setCommittedFilter(trimmed);
@@ -209,7 +252,6 @@ export default function FeedScreen() {
   };
 
   const handleLike = async (postId: string) => {
-    // Optimistic update — flip instantly before the network round-trip
     setPosts((prevPosts) =>
       prevPosts.map((post) => {
         if (post._id === postId) {
@@ -431,11 +473,13 @@ export default function FeedScreen() {
         {/* Notifications Bell Button */}
         <TouchableOpacity
           activeOpacity={tokens.opacity.active}
-          onPress={() => setNotificationsModalVisible(true)}
+          onPress={handleOpenNotifications}
           style={[styles.notificationsBtn]}
         >
           <Ionicons name="notifications" size={22} color={colors.textSecondary} />
-          <View style={[styles.badgeIndicator, { backgroundColor: colors.error }]} />
+          {notifications.some((n) => !n.isRead) && (
+            <View style={[styles.badgeIndicator, { backgroundColor: colors.error }]} />
+          )}
         </TouchableOpacity>
       </View>
     </View>
@@ -608,22 +652,44 @@ export default function FeedScreen() {
             </View>
 
             <View style={styles.modalBody}>
-              <FlatList
-                data={mockNotifications}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => (
-                  <View style={[styles.commentItem, { borderBottomColor: colors.border, paddingVertical: 14 }]}>
-                    <View style={[styles.commentAvatar, { backgroundColor: colors.primary }]}>
-                      <Ionicons name="notifications" size={16} color="#FFFFFF" />
+              {notificationsLoading ? (
+                <ActivityIndicator size="large" color={colors.primary} style={{ margin: 32 }} />
+              ) : (
+                <FlatList
+                  data={notifications}
+                  keyExtractor={(item) => item._id}
+                  renderItem={({ item }) => (
+                    <View style={[styles.commentItem, { borderBottomColor: colors.border, paddingVertical: 14, flexDirection: "row", alignItems: "center" }]}>
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={() => handlePressNotification(item)}
+                        style={{ flexDirection: "row", flex: 1, alignItems: "center", opacity: item.isRead ? 0.7 : 1 }}
+                      >
+                        <View style={[styles.commentAvatar, { backgroundColor: colors.primary }]}>
+                          <Ionicons name={item.type === "like" ? "thumbs-up" : "chatbubble-ellipses"} size={16} color="#FFFFFF" />
+                        </View>
+                        <View style={styles.commentContent}>
+                          <Text variant="body" weight="bold">{item.type === "like" ? "New Like! ❤️" : "New Comment! 💬"}</Text>
+                          <Text variant="body" color="textSecondary" style={{ marginTop: 2 }} numberOfLines={2}>{item.text}</Text>
+                          <Text variant="caption" color="textDisabled" style={{ marginTop: 4 }}>{new Date(item.createdAt || "").toLocaleString()}</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => handleDeleteNotification(item._id)}
+                        style={{ padding: 8 }}
+                      >
+                        <Ionicons name="trash-outline" size={18} color={colors.error} />
+                      </TouchableOpacity>
                     </View>
-                    <View style={styles.commentContent}>
-                      <Text variant="body" weight="bold">{item.title}</Text>
-                      <Text variant="body" color="textSecondary" style={{ marginTop: 2 }}>{item.body}</Text>
-                      <Text variant="caption" color="textDisabled" style={{ marginTop: 4 }}>{item.time}</Text>
+                  )}
+                  ListEmptyComponent={
+                    <View style={styles.emptyComments}>
+                      <Text color="textSecondary">No notifications yet.</Text>
                     </View>
-                  </View>
-                )}
-              />
+                  }
+                />
+              )}
             </View>
           </View>
         </View>

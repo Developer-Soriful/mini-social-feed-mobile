@@ -34,9 +34,10 @@ export const registerForPushNotificationsAsync = async (): Promise<string | null
 
     // Retrieve device token (which FCM accepts)
     const tokenData = await Notifications.getDevicePushTokenAsync();
+    console.log("SUCCESSFULLY GENERATED FCM DEVICE TOKEN:", tokenData.data);
     return tokenData.data;
-  } catch (error) {
-    console.warn("FCM registration skipped (Expected in dev without google-services.json):", error);
+  } catch (error: any) {
+    console.error("FCM REGISTRATION FAILED WITH ERROR:", error);
     return null;
   }
 };

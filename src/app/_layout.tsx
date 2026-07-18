@@ -4,11 +4,26 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "../providers/AuthProvider";
 import { ThemeProvider } from "../providers/ThemeProvider";
 import { configureNotificationHandling } from "../services/notification/fcmService";
+import * as Notifications from "expo-notifications";
 
 function AppNavigation() {
   const segments = useSegments();
   const router = useRouter();
   const { token, loading } = useAuth();
+
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data;
+      if (data && data.postId) {
+        setTimeout(() => {
+          router.push(`/post/${data.postId}` as any);
+        }, 300);
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [router]);
 
   useEffect(() => {
     if (loading) return;
