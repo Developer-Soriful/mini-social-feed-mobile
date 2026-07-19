@@ -1,10 +1,8 @@
 import axios from "axios";
 import { storage } from "../../utils/storage";
 
-// Resolve local development backend IP dynamically
-const baseUrl = process.env.EXPO_PUBLIC_BASE_URL || "https://adjusted-irrigation-sport-ferry.trycloudflare.com";
-console.log("baseUrl", baseUrl);
-// Fallback to localhost if hostIp is not found
+// Resolve backend base URL from environment
+const baseUrl = process.env.EXPO_PUBLIC_BASE_URL || "http://localhost:5000";
 const BASE_URL = `${baseUrl}/api`;
 
 export const apiClient = axios.create({

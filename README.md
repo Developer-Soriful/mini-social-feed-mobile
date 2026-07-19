@@ -68,6 +68,9 @@ EXPO_PUBLIC_BASE_URL=https://apifeed.duckdns.org
 * **`useFeed(fetchNotificationsCount)`**: Manages post feed states, pagination, optimistic likes updates, editing, deleting, and searching filters.
 * **`useNotifications()`**: Manages notifications tray states, polling loops (every 30s), reading, and deletes.
 
-### ── 4. Premium Theming & Modals ──
+### ── 4. Error Boundary ──
+* A class-based `ErrorBoundary` component wraps the entire app root. Any unhandled JavaScript runtime error is caught, logged (ready for Sentry integration via `componentDidCatch`), and displays a user-friendly fallback screen with a "Try Again" button instead of a blank crash screen.
+
+### ── 5. Premium Theming & Modals ──
 * Standard HSL color systems automatically adapt between Dark Mode and Light Mode.
 * Features project-specific customized confirmation overlays for destructive actions (e.g. Sign-Out confirmation, delete actions) using standardized UI primitives.

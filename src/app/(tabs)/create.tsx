@@ -17,24 +17,24 @@ import { Text } from "../../shared/components/ui/Text";
 import { feedService } from "../../services/api/feedService";
 import { getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
+import { useResponsive } from "../../hooks/useResponsive";
 
 export default function CreatePostScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { colors, tokens } = useTheme();
+  const { isTablet, contentWidth, avatarSize, fontSize } = useResponsive();
 
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
 
   const maxLength = 500;
-  const charsRemaining = maxLength - text.length;
 
   const handleCreatePost = async () => {
     if (!text.trim()) {
       Alert.alert("Error", "Post content cannot be empty.");
       return;
     }
-
     setLoading(true);
     try {
       await feedService.createPost(text);
@@ -51,74 +51,77 @@ export default function CreatePostScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: colors.surface }]} edges={["top", "left", "right"]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardContainer}
+        style={styles.container}
         keyboardVerticalOffset={Platform.OS === "ios" ? 64 : 0}
       >
-        {/* Modern Publish Header */}
-        <View style={[styles.header, { borderBottomColor: colors.border }]}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.closeBtn}>
-            <Ionicons name="close-outline" size={26} color={colors.textPrimary} />
-          </TouchableOpacity>
-          <Text variant="subheading" weight="bold" style={{ color: colors.textPrimary }}>Share Post</Text>
-          <TouchableOpacity
-            onPress={handleCreatePost}
-            disabled={!text.trim() || loading}
-            style={[
-              styles.headerPostBtn,
-              { backgroundColor: text.trim() ? colors.primary : colors.border }
-            ]}
-          >
-            <Text variant="caption" weight="bold" color={text.trim() ? "#FFFFFF" : "textDisabled"}>
-              Post
-            </Text>
-          </TouchableOpacity>
+        {/* Header */}
+        <View style={[styles.header, { borderBottomColor: colors.border }, isTablet && styles.headerTablet]}>
+          <View style={isTablet ? { width: contentWidth, flexDirection: "row", alignItems: "center", justifyContent: "space-between" } : styles.headerInner}>
+            <TouchableOpacity onPress={() => router.back()} style={styles.closeBtn}>
+              <Ionicons name="close-outline" size={isTablet ? 30 : 26} color={colors.textPrimary} />
+            </TouchableOpacity>
+            <Text variant="subheading" weight="bold" style={[{ color: colors.textPrimary }, isTablet && { fontSize: fontSize.subheading }]}>Share Post</Text>
+            <TouchableOpacity
+              onPress={handleCreatePost}
+              disabled={!text.trim() || loading}
+              style={[styles.headerPostBtn, { backgroundColor: text.trim() ? colors.primary : colors.border }]}
+            >
+              <Text variant="caption" weight="bold" color={text.trim() ? "#FFFFFF" : "textDisabled"}>Post</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContainer}
+          contentContainerStyle={[styles.scrollContainer, isTablet && styles.scrollContainerTablet]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* User Row with Bio Card */}
-          <View style={styles.userRow}>
-            <View style={[styles.avatarSmall, { backgroundColor: colors.primary }]}>
-              <Text variant="body" weight="bold" style={{ color: "#FFFFFF", fontSize: 16 }}>
-                {user?.username?.substring(0, 1).toUpperCase() || "U"}
-              </Text>
-            </View>
-            <View style={styles.userInfo}>
-              <Text variant="body" weight="bold" style={{ color: colors.textPrimary }}>@{user?.username || "guestuser"}</Text>
-
-              <View style={styles.tagRow}>
-                <TouchableOpacity style={[styles.audienceBtn, { borderColor: colors.border }]}>
-                  <Ionicons name="earth-outline" size={12} color={colors.primary} />
-                  <Text variant="caption" color="primary" weight="bold" style={{ marginLeft: 4, fontSize: 11 }}>
-                    Anyone
-                  </Text>
-                  <Ionicons name="chevron-down" size={10} color={colors.primary} style={{ marginLeft: 4 }} />
-                </TouchableOpacity>
-
-                <TouchableOpacity style={[styles.audienceBtn, { borderColor: colors.border, marginLeft: 8 }]}>
-                  <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
-                  <Text variant="caption" color="textSecondary" style={{ marginLeft: 4, fontSize: 11 }}>
-                    Instant
-                  </Text>
-                </TouchableOpacity>
+          <View style={isTablet ? { width: contentWidth, alignSelf: "center" } : undefined}>
+            {/* User Row */}
+            <View style={styles.userRow}>
+              <View style={[styles.avatar, { backgroundColor: colors.primary, width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2 }]}>
+                <Text variant="body" weight="bold" style={{ color: "#FFFFFF", fontSize: isTablet ? 20 : 16 }}>
+                  {user?.username?.substring(0, 1).toUpperCase() || "U"}
+                </Text>
+              </View>
+              <View style={styles.userInfo}>
+                <Text variant="body" weight="bold" style={[{ color: colors.textPrimary }, isTablet && { fontSize: fontSize.body }]}>
+                  @{user?.username || "guestuser"}
+                </Text>
+                <View style={styles.tagRow}>
+                  <TouchableOpacity style={[styles.audienceBtn, { borderColor: colors.border }]}>
+                    <Ionicons name="earth-outline" size={12} color={colors.primary} />
+                    <Text variant="caption" color="primary" weight="bold" style={{ marginLeft: 4, fontSize: 11 }}>Anyone</Text>
+                    <Ionicons name="chevron-down" size={10} color={colors.primary} style={{ marginLeft: 4 }} />
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.audienceBtn, { borderColor: colors.border, marginLeft: 8 }]}>
+                    <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
+                    <Text variant="caption" color="textSecondary" style={{ marginLeft: 4, fontSize: 11 }}>Instant</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
-          </View>
 
-          {/* Text Editor */}
-          <TextInput
-            placeholder="What's on your mind? Share an update, idea, or finding..."
-            placeholderTextColor={colors.placeholder}
-            multiline
-            style={[styles.input, { color: colors.textPrimary }]}
-            value={text}
-            onChangeText={setText}
-            maxLength={maxLength}
-            autoFocus
-          />
+            {/* Text Editor */}
+            <TextInput
+              placeholder="What's on your mind? Share an update, idea, or finding..."
+              placeholderTextColor={colors.placeholder}
+              multiline
+              style={[styles.input, { color: colors.textPrimary, fontSize: isTablet ? 20 : 18, minHeight: isTablet ? 320 : 250 }]}
+              value={text}
+              onChangeText={setText}
+              maxLength={maxLength}
+              autoFocus
+            />
+
+            {/* Char counter */}
+            <Text
+              variant="caption"
+              style={[styles.charCount, { color: maxLength - text.length < 50 ? colors.error : colors.textSecondary }]}
+            >
+              {maxLength - text.length} characters remaining
+            </Text>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -126,12 +129,7 @@ export default function CreatePostScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  keyboardContainer: {
-    flex: 1,
-  },
+  container: { flex: 1 },
   header: {
     height: 56,
     flexDirection: "row",
@@ -140,9 +138,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderBottomWidth: 1,
   },
-  closeBtn: {
-    padding: 4,
+  headerTablet: {
+    height: 64,
+    justifyContent: "center",
+    paddingHorizontal: 0,
   },
+  headerInner: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  closeBtn: { padding: 4 },
   headerPostBtn: {
     paddingVertical: 6,
     paddingHorizontal: 18,
@@ -152,21 +159,21 @@ const styles = StyleSheet.create({
     padding: 16,
     flexGrow: 1,
   },
+  scrollContainerTablet: {
+    paddingHorizontal: 24,
+    paddingVertical: 24,
+    alignItems: "center",
+  },
   userRow: {
     flexDirection: "row",
     alignItems: "center",
     marginBottom: 16,
   },
-  avatarSmall: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  avatar: {
     alignItems: "center",
     justifyContent: "center",
   },
-  userInfo: {
-    marginLeft: 12,
-  },
+  userInfo: { marginLeft: 12 },
   tagRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -181,34 +188,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   input: {
-    fontSize: 18,
-    lineHeight: 24,
+    lineHeight: 26,
     textAlignVertical: "top",
     flex: 1,
-    minHeight: 250,
     marginTop: 8,
   },
-  toolbarFooter: {
-    borderTopWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  toolbarLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  toolbarIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  toolbarRight: {
-    justifyContent: "center",
-    alignItems: "center",
+  charCount: {
+    marginTop: 12,
+    textAlign: "right",
   },
 });

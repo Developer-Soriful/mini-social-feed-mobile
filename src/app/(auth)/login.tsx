@@ -16,10 +16,13 @@ import { Text } from "../../shared/components/ui/Text";
 import { Input } from "../../shared/components/ui/Input";
 import { Button } from "../../shared/components/ui/Button";
 import { registerForPushNotificationsAsync } from "../../services/notification/fcmService";
+import { useResponsive } from "../../hooks/useResponsive";
+
 
 export default function LoginScreen() {
   const { login } = useAuth();
   const { colors, tokens } = useTheme();
+  const { isTablet, contentWidth, fontSize } = useResponsive();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -52,61 +55,63 @@ export default function LoginScreen() {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.container}
       >
-        <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-          <View style={styles.logoContainer}>
-            <Image
-              source={require("../../../assets/images/logo.png")}
-              style={styles.logo}
-              resizeMode="contain"
-            />
-          </View>
+        <ScrollView contentContainerStyle={[styles.scrollContainer, isTablet && styles.scrollContainerTablet]} keyboardShouldPersistTaps="handled">
+          <View style={[styles.formColumn, isTablet && { width: contentWidth, alignSelf: "center" }]}>
+            <View style={styles.logoContainer}>
+              <Image
+                source={require("../../../assets/images/logo.png")}
+                style={[styles.logo, isTablet && styles.logoTablet]}
+                resizeMode="contain"
+              />
+            </View>
 
-          <View style={styles.headerContainer}>
-            <Text variant="display" weight="bold" style={styles.title}>
-              Welcome Back
-            </Text>
-            <Text variant="subheading" color="textSecondary" style={styles.subtitle}>
-              Sign in to check your social feed
-            </Text>
-          </View>
-
-          <View style={[styles.formContainer, { backgroundColor: colors.card, borderRadius: tokens.borderRadius.lg, padding: tokens.spacing.xl, ...tokens.shadows.sm }]}>
-            {errorMsg ? (
-              <Text color={colors.error} style={styles.errorText} weight="medium">
-                {errorMsg}
+            <View style={styles.headerContainer}>
+              <Text variant="display" weight="bold" style={[styles.title, isTablet && { fontSize: fontSize.display }]}>
+                Welcome Back
               </Text>
-            ) : null}
-
-            <Input
-              label="Email Address"
-              placeholder="you@example.com"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              value={email}
-              onChangeText={setEmail}
-            />
-
-            <Input
-              label="Password"
-              placeholder="Enter your password"
-              secureTextEntry
-              autoCapitalize="none"
-              value={password}
-              onChangeText={setPassword}
-            />
-
-            <Button title="Sign In" onPress={handleLogin} loading={loading} style={styles.button} />
-            <View style={styles.footerContainer}>
-              <Text color="textSecondary" variant="caption">
-                Don't have an account?{" "}
+              <Text variant="subheading" color="textSecondary" style={[styles.subtitle, isTablet && { fontSize: fontSize.subheading }]}>
+                Sign in to check your social feed
               </Text>
-              <Link href={"/(auth)/signup" as any} asChild>
-                <TouchableOpacity>
-                  <Text color="primary" variant="caption" weight="bold">
-                    Sign Up
-                  </Text>
-                </TouchableOpacity>
-              </Link>
+            </View>
+
+            <View style={[styles.formContainer, { backgroundColor: colors.card, borderRadius: tokens.borderRadius.lg, padding: isTablet ? tokens.spacing.xxl : tokens.spacing.xl, ...tokens.shadows.sm }]}>
+              {errorMsg ? (
+                <Text color={colors.error} style={styles.errorText} weight="medium">
+                  {errorMsg}
+                </Text>
+              ) : null}
+
+              <Input
+                label="Email Address"
+                placeholder="you@example.com"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                value={email}
+                onChangeText={setEmail}
+              />
+
+              <Input
+                label="Password"
+                placeholder="Enter your password"
+                secureTextEntry
+                autoCapitalize="none"
+                value={password}
+                onChangeText={setPassword}
+              />
+
+              <Button title="Sign In" onPress={handleLogin} loading={loading} style={styles.button} />
+              <View style={styles.footerContainer}>
+                <Text color="textSecondary" variant="caption">
+                  Don't have an account?{" "}
+                </Text>
+                <Link href={"/(auth)/signup" as any} asChild>
+                  <TouchableOpacity>
+                    <Text color="primary" variant="caption" weight="bold">
+                      Sign Up
+                    </Text>
+                  </TouchableOpacity>
+                </Link>
+              </View>
             </View>
           </View>
         </ScrollView>
@@ -123,6 +128,13 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: "center",
     padding: 24,
+  },
+  scrollContainerTablet: {
+    paddingHorizontal: 40,
+    paddingVertical: 48,
+  },
+  formColumn: {
+    width: "100%",
   },
   headerContainer: {
     marginBottom: 36,
@@ -158,4 +170,10 @@ const styles = StyleSheet.create({
     height: 80,
     borderRadius: 16,
   },
+  logoTablet: {
+    width: 110,
+    height: 110,
+    borderRadius: 22,
+  },
 });
+

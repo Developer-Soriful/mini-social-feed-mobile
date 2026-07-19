@@ -36,6 +36,8 @@ import { Skeleton } from "../../shared/components/ui/Skeleton";
 import { userService, UserProfile, UpdateProfilePayload } from "../../services/api/userService";
 import { feedService, Post } from "../../services/api/feedService";
 import { getCleanErrorMessage } from "../../services/api/apiClient";
+import { useResponsive } from "../../hooks/useResponsive";
+
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -73,6 +75,7 @@ export default function ProfileScreen() {
   const { logout } = useAuth();
   const { colors, isDark, toggleTheme } = useTheme();
   const router = useRouter();
+  const { isTablet, contentWidth, fontSize } = useResponsive();
 
   // ── Profile State ─────────────────────────────────────────────────────────
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -304,24 +307,31 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={["top", "left", "right"]}>
-      <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContainer,
+          isTablet && { alignItems: "center", paddingHorizontal: 16 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Centering wrapper on tablet */}
+        <View style={isTablet ? { width: contentWidth } : { width: "100%" }}>
 
-        {/* ── Profile Header Card ── */}
-        {profileLoading ? (
-          <ProfileHeaderSkeleton colors={colors} />
-        ) : (
-          <Card style={styles.profileCard} variant="outlined">
-            <View style={[styles.coverBanner, { backgroundColor: colors.primary }]} />
-            <View style={styles.profileInfo}>
-              <View style={[styles.avatarLarge, { borderColor: colors.surface }]}>
-                <Text variant="heading" weight="bold" style={styles.avatarText}>
-                  {avatarLetter}
+          {profileLoading ? (
+            <ProfileHeaderSkeleton colors={colors} />
+          ) : (
+            <Card style={styles.profileCard} variant="outlined">
+              <View style={[styles.coverBanner, { backgroundColor: colors.primary, height: isTablet ? 140 : 96 }]} />
+              <View style={styles.profileInfo}>
+                <View style={[styles.avatarLarge, { borderColor: colors.surface, width: isTablet ? 100 : 80, height: isTablet ? 100 : 80, borderRadius: isTablet ? 50 : 40, marginTop: isTablet ? -50 : -40 }]}>
+                  <Text variant="heading" weight="bold" style={[styles.avatarText, isTablet && { fontSize: 42 }]}>
+                    {avatarLetter}
+                  </Text>
+                </View>
+
+                <Text variant="title" weight="bold" style={[styles.displayName, isTablet && { fontSize: fontSize.title }]}>
+                  @{profile?.username ?? "guestuser"}
                 </Text>
-              </View>
-
-              <Text variant="title" weight="bold" style={styles.displayName}>
-                @{profile?.username ?? "guestuser"}
-              </Text>
 
               {/* Headline — LinkedIn-style professional tagline */}
               <TouchableOpacity activeOpacity={0.75} onPress={openEditProfile}>
@@ -427,29 +437,24 @@ export default function ProfileScreen() {
               ListEmptyComponent={
                 <View style={styles.emptyState}>
                   <Ionicons name="document-text-outline" size={32} color={colors.textDisabled} />
-                  <Text variant="body" color="textSecondary" style={{ marginTop: 8 }}>
-                    No posts yet. Share something!
-                  </Text>
+                  <Text variant="body" color="textSecondary" style={{ marginTop: 8 }}>No posts yet. Share something!</Text>
                 </View>
               }
             />
           )}
         </Card>
+        </View>{/* end centering wrapper */}
       </ScrollView>
 
       {/* ── Edit Profile Modal ── */}
       <Modal visible={editProfileVisible} animationType="slide" transparent>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.modalOverlay}
+          style={isTablet ? styles.modalCenterOverlay : styles.modalOverlay}
         >
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.backdrop}
-            onPress={() => setEditProfileVisible(false)}
-          />
-          <View style={[styles.sheet, { backgroundColor: colors.surface }]}>
-            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+          <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setEditProfileVisible(false)} />
+          <View style={[isTablet ? styles.sheetTablet : styles.sheet, { backgroundColor: colors.surface }]}>
+            {!isTablet && <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />}
 
             <View style={styles.sheetHeader}>
               <Text variant="heading" weight="bold">Edit Profile</Text>
@@ -522,80 +527,46 @@ export default function ProfileScreen() {
       <Modal visible={editPostVisible} animationType="fade" transparent>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "padding"}
-          style={styles.modalOverlay}
+          style={isTablet ? styles.modalCenterOverlay : styles.modalOverlay}
         >
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.backdrop}
-            onPress={() => setEditPostVisible(false)}
-          />
-          <View style={[styles.sheet, { backgroundColor: colors.surface, height: 280 }]}>
-            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+          <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setEditPostVisible(false)} />
+          <View style={[isTablet ? styles.sheetTablet : styles.sheet, { backgroundColor: colors.surface, height: isTablet ? undefined : 280 }]}>
+            {!isTablet && <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />}
             <View style={styles.sheetHeader}>
               <Text variant="heading" weight="bold">Edit Post</Text>
               <TouchableOpacity onPress={() => setEditPostVisible(false)}>
                 <Ionicons name="close" size={22} color={colors.textPrimary} />
               </TouchableOpacity>
             </View>
-
             <TextInput
-              multiline
-              maxLength={500}
+              multiline maxLength={500}
               placeholder="Update your post content..."
               placeholderTextColor={colors.placeholder}
               style={[styles.fieldInput, styles.postEditInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
               value={editPostText}
               onChangeText={setEditPostText}
             />
-
-            <Button
-              title="Save Changes"
-              onPress={handleSavePost}
-              loading={postSaving}
-              disabled={!editPostText.trim() || postSaving}
-              style={{ borderRadius: 8 }}
-            />
+            <Button title="Save Changes" onPress={handleSavePost} loading={postSaving} disabled={!editPostText.trim() || postSaving} style={{ borderRadius: 8 }} />
           </View>
         </KeyboardAvoidingView>
       </Modal>
 
       {/* ── Logout Confirmation Modal ── */}
       <Modal visible={logoutModalVisible} animationType="fade" transparent>
-        <View style={styles.modalOverlay}>
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.backdrop}
-            onPress={() => setLogoutModalVisible(false)}
-          />
-          <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: 24 }]}>
-            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
-
+        <View style={isTablet ? styles.modalCenterOverlay : styles.modalOverlay}>
+          <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setLogoutModalVisible(false)} />
+          <View style={[isTablet ? styles.sheetTablet : styles.sheet, { backgroundColor: colors.surface, paddingBottom: 24 }]}>
+            {!isTablet && <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />}
             <View style={{ alignItems: "center", marginVertical: 16 }}>
               <Ionicons name="log-out-outline" size={44} color={colors.error ?? "#EF4444"} />
-              <Text variant="heading" weight="bold" style={{ marginTop: 12, textAlign: "center" }}>
-                Confirm Sign Out
-              </Text>
+              <Text variant="heading" weight="bold" style={{ marginTop: 12, textAlign: "center" }}>Confirm Sign Out</Text>
               <Text variant="body" color="textSecondary" style={{ marginTop: 8, textAlign: "center", paddingHorizontal: 16 }}>
                 Are you sure you want to log out of your account?
               </Text>
             </View>
-
             <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 12 }}>
-              <Button
-                title="Cancel"
-                onPress={() => setLogoutModalVisible(false)}
-                variant="outline"
-                style={{ flex: 1, marginRight: 8 }}
-              />
-              <Button
-                title="Log Out"
-                onPress={() => {
-                  setLogoutModalVisible(false);
-                  logout();
-                }}
-                variant="danger"
-                style={{ flex: 1 }}
-              />
+              <Button title="Cancel" onPress={() => setLogoutModalVisible(false)} variant="outline" style={{ flex: 1, marginRight: 8 }} />
+              <Button title="Log Out" onPress={() => { setLogoutModalVisible(false); logout(); }} variant="danger" style={{ flex: 1 }} />
             </View>
           </View>
         </View>
@@ -612,18 +583,14 @@ const styles = StyleSheet.create({
 
   // Profile Header Card
   profileCard: { padding: 0, overflow: "hidden", marginBottom: 8, borderRadius: 10 },
-  coverBanner: { height: 96, opacity: 0.9 },
+  coverBanner: { opacity: 0.9 },
   profileInfo: { paddingHorizontal: 16, paddingBottom: 20 },
   avatarSkeleton: { marginTop: -40, marginBottom: 10 },
   avatarLarge: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
     backgroundColor: "#0A66C2",
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 4,
-    marginTop: -40,
     marginBottom: 10,
   },
   avatarText: { color: "#FFFFFF", fontSize: 32 },
@@ -633,30 +600,12 @@ const styles = StyleSheet.create({
 
   // Action Buttons
   actionRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  ctaPrimary: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 99,
-  },
-  ctaSecondary: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  ctaPrimary: { flexDirection: "row", alignItems: "center", paddingVertical: 8, paddingHorizontal: 16, borderRadius: 99 },
+  ctaSecondary: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: "center", justifyContent: "center" },
 
   // Section Cards
   sectionCard: { padding: 16, marginBottom: 8, borderRadius: 10 },
-  sectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
+  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
   bioText: { lineHeight: 21, fontSize: 14 },
 
   // Post Items
@@ -670,43 +619,21 @@ const styles = StyleSheet.create({
   // Empty State
   emptyState: { alignItems: "center", paddingVertical: 36 },
 
-  // Modal / Sheet
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    justifyContent: "flex-end",
-  },
+  // Phone modal — bottom sheet
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
+  // Tablet modal — centered card
+  modalCenterOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center" },
   backdrop: { flex: 1 },
-  sheet: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    paddingTop: 8,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: "center",
-    marginBottom: 16,
-  },
-  sheetHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 20,
-  },
+  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingTop: 8 },
+  sheetTablet: { width: 520, borderRadius: 20, padding: 24 },
+  sheetHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
+  sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
 
   // Form Fields
   fieldLabel: { fontSize: 11, letterSpacing: 0.8, marginBottom: 6 },
-  fieldInput: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 15,
-    marginBottom: 14,
-  },
+  fieldInput: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, marginBottom: 14 },
   bioInput: { height: 90, textAlignVertical: "top" },
   postEditInput: { height: 120, textAlignVertical: "top" },
 });
+
+

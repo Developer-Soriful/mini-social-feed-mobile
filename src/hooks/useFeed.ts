@@ -8,6 +8,7 @@ export const useFeed = (fetchNotificationsCount?: () => void) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -22,19 +23,23 @@ export const useFeed = (fetchNotificationsCount?: () => void) => {
   const [editText, setEditText] = useState("");
   const [editSubmitting, setEditSubmitting] = useState(false);
 
+  const LIMIT = 10;
+
   const fetchFeed = useCallback(
     async (pageNum: number, shouldRefresh = false, filterOverride?: string) => {
       const filter = filterOverride !== undefined ? filterOverride : committedFilterRef.current;
       try {
         if (pageNum === 1 && !shouldRefresh && !filter) setLoading(true);
-        const data = await feedService.getFeed(pageNum, 10, filter || undefined, filter ? true : false);
+        const data = await feedService.getFeed(pageNum, LIMIT, filter || undefined, filter ? true : false);
 
         if (shouldRefresh || pageNum === 1) {
           setPosts(data.posts);
         } else {
           setPosts((prev) => [...prev, ...data.posts]);
         }
-        setHasMore(data.posts.length === 10);
+
+        setTotal(data.total);
+        setHasMore(pageNum * LIMIT < data.total);
       } catch (error) {
         console.warn("Error fetching feed:", error);
         Alert.alert("Feed Error", getCleanErrorMessage(error));
@@ -65,12 +70,14 @@ export const useFeed = (fetchNotificationsCount?: () => void) => {
   useEffect(() => {
     committedFilterRef.current = committedFilter;
     setPage(1);
+    setTotal(0);
     fetchFeed(1, true, committedFilter);
   }, [committedFilter, fetchFeed]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
     setPage(1);
+    setTotal(0);
     fetchFeed(1, true);
     if (fetchNotificationsCount) {
       fetchNotificationsCount();
@@ -125,6 +132,7 @@ export const useFeed = (fetchNotificationsCount?: () => void) => {
     try {
       await feedService.deletePost(postId);
       setPosts((prev) => prev.filter((p) => p._id !== postId));
+      setTotal((prev) => Math.max(0, prev - 1));
       Alert.alert("Success", "Post deleted successfully!");
     } catch (e) {
       Alert.alert("Error", getCleanErrorMessage(e));
@@ -164,6 +172,7 @@ export const useFeed = (fetchNotificationsCount?: () => void) => {
     refreshing,
     loadingMore,
     hasMore,
+    total,
     usernameFilter,
     setUsernameFilter,
     handleClearFilter,

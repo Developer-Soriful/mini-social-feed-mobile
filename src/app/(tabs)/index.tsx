@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useCallback } from "react";
 import {
   StyleSheet,
   View,
@@ -23,16 +23,14 @@ import { Card } from "../../shared/components/ui/Card";
 import { feedService, Post, Comment } from "../../services/api/feedService";
 import { getCleanErrorMessage } from "../../services/api/apiClient";
 import { Ionicons } from "@expo/vector-icons";
-import { notificationService, DBNotification } from "../../services/api/notificationService";
 import { useFeed } from "../../hooks/useFeed";
 import { useNotifications } from "../../hooks/useNotifications";
+import { useResponsive } from "../../hooks/useResponsive";
 
 const getAvatarColor = (username: string) => {
   const colorsList = ["#0077B5", "#004182", "#313D4B", "#56687A", "#0084B1", "#02587F"];
   let sum = 0;
-  for (let i = 0; i < username.length; i++) {
-    sum += username.charCodeAt(i);
-  }
+  for (let i = 0; i < username.length; i++) sum += username.charCodeAt(i);
   return colorsList[sum % colorsList.length];
 };
 
@@ -41,8 +39,8 @@ export default function FeedScreen() {
   const { colors, tokens, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { isTablet, contentWidth, avatarSize, fontSize } = useResponsive();
 
-  // Notifications State & Logic Hook
   const {
     notifications,
     notificationsLoading,
@@ -54,7 +52,6 @@ export default function FeedScreen() {
     handleDeleteNotification,
   } = useNotifications();
 
-  // Feed State & Logic Hook
   const {
     posts,
     setPosts,
@@ -80,7 +77,6 @@ export default function FeedScreen() {
     editSubmitting,
   } = useFeed(fetchNotificationsCount);
 
-  // Comments Modal State
   const [commentsModalVisible, setCommentsModalVisible] = useState(false);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -89,59 +85,29 @@ export default function FeedScreen() {
   const [commentSubmitting, setCommentSubmitting] = useState(false);
 
   const handlePostOptions = (post: Post) => {
-    Alert.alert(
-      "Manage Post",
-      "Choose an action for this post:",
-      [
-        {
-          text: "Edit Post",
-          onPress: () => {
-            setEditingPost(post);
-            setEditText(post.text);
-            setEditModalVisible(true);
-          },
-        },
-        {
-          text: "Delete Post",
-          style: "destructive",
-          onPress: () => confirmDeletePost(post),
-        },
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-      ]
-    );
+    Alert.alert("Manage Post", "Choose an action for this post:", [
+      { text: "Edit Post", onPress: () => { setEditingPost(post); setEditText(post.text); setEditModalVisible(true); } },
+      { text: "Delete Post", style: "destructive", onPress: () => confirmDeletePost(post) },
+      { text: "Cancel", style: "cancel" },
+    ]);
   };
 
   const confirmDeletePost = (post: Post) => {
-    Alert.alert(
-      "Delete Post",
-      "Are you sure you want to delete this post? This action cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => handleDeletePost(post._id)
-        }
-      ]
-    );
+    Alert.alert("Delete Post", "Are you sure you want to delete this post? This action cannot be undone.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => handleDeletePost(post._id) },
+    ]);
   };
-
-
 
   const handleOpenComments = async (post: Post) => {
     setSelectedPost(post);
     setCommentsModalVisible(true);
     setCommentsLoading(true);
     setComments([]);
-
     try {
       const list = await feedService.getComments(post._id);
       setComments(list);
     } catch (e) {
-      console.warn("Error fetching comments:", e);
       Alert.alert("Comments Error", getCleanErrorMessage(e));
     } finally {
       setCommentsLoading(false);
@@ -150,63 +116,53 @@ export default function FeedScreen() {
 
   const handleAddComment = async () => {
     if (!selectedPost || !newCommentText.trim()) return;
-
     setCommentSubmitting(true);
     try {
       const comment = await feedService.addComment(selectedPost._id, newCommentText);
       setComments((prev) => [comment, ...prev]);
-
       setPosts((prevPosts) =>
-        prevPosts.map((post) => {
-          if (post._id === selectedPost._id) {
-            return {
-              ...post,
-              commentsCount: post.commentsCount + 1,
-            };
-          }
-          return post;
-        })
+        prevPosts.map((p) =>
+          p._id === selectedPost._id ? { ...p, commentsCount: p.commentsCount + 1 } : p
+        )
       );
-
       setNewCommentText("");
     } catch (error) {
-      console.warn("Error adding comment:", error);
       Alert.alert("Comment Error", getCleanErrorMessage(error));
     } finally {
       setCommentSubmitting(false);
     }
   };
 
-  const renderPost = ({ item }: { item: Post }) => {
+  // Modal sheet style — on tablet: centered card, on phone: bottom sheet
+  const modalSheetStyle = isTablet
+    ? [styles.modalContentTablet, { backgroundColor: colors.surface }]
+    : [styles.modalContent, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 16) }];
+
+  const renderPost = useCallback(({ item }: { item: Post }) => {
     const isLiked = item.isLiked;
     const authorName = item.author?.username || "anonymous";
     const avatarCol = getAvatarColor(authorName);
+    const cardAvatarSize = isTablet ? 52 : 44;
 
     return (
-      <Card style={styles.linkedinCard} variant="outlined">
-        {/* Post header containing User Details & Headline */}
+      <Card style={[styles.linkedinCard, isTablet && styles.linkedinCardTablet]} variant="outlined">
         <View style={styles.postHeader}>
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={() => router.push(`/post/${item._id}` as any)}
             style={{ flexDirection: "row", flex: 1, alignItems: "center" }}
           >
-            <View style={[styles.avatarCircle, { backgroundColor: avatarCol }]}>
+            <View style={[styles.avatarCircle, { backgroundColor: avatarCol, width: cardAvatarSize, height: cardAvatarSize, borderRadius: cardAvatarSize / 2 }]}>
               <Text variant="subheading" weight="bold" style={styles.avatarText}>
                 {authorName.substring(0, 1).toUpperCase()}
               </Text>
             </View>
             <View style={styles.metaColumn}>
-              <Text variant="body" weight="bold" style={styles.username}>
+              <Text variant="body" weight="bold" style={[styles.username, isTablet && { fontSize: fontSize.body }]}>
                 {authorName}
               </Text>
               {!!item.author?.headline && (
-                <Text
-                  variant="caption"
-                  color="textSecondary"
-                  style={styles.headline}
-                  numberOfLines={1}
-                >
+                <Text variant="caption" color="textSecondary" style={styles.headline} numberOfLines={1}>
                   {item.author.headline}
                 </Text>
               )}
@@ -215,37 +171,25 @@ export default function FeedScreen() {
               </Text>
             </View>
           </TouchableOpacity>
-
-          {/* Post Options Menu Trigger for own posts */}
           {item.author?._id === user?.id && (
-            <TouchableOpacity
-              style={styles.postMenuBtn}
-              onPress={() => handlePostOptions(item)}
-            >
+            <TouchableOpacity style={styles.postMenuBtn} onPress={() => handlePostOptions(item)}>
               <Ionicons name="ellipsis-horizontal" size={20} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
         </View>
 
-        {/* Clickable Text body */}
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => router.push(`/post/${item._id}` as any)}
-        >
-          <Text variant="body" style={[styles.postText, { color: colors.textPrimary }]}>
+        <TouchableOpacity activeOpacity={0.85} onPress={() => router.push(`/post/${item._id}` as any)}>
+          <Text variant="body" style={[styles.postText, { color: colors.textPrimary, fontSize: isTablet ? 16 : 14, lineHeight: isTablet ? 24 : 20 }]}>
             {item.text}
           </Text>
         </TouchableOpacity>
 
-        {/* Social Counts Line */}
         <View style={[styles.countsLine, { borderBottomColor: colors.border }]}>
           <View style={styles.likeCountRow}>
             {item.likesCount > 0 && (
               <>
                 <Ionicons name="thumbs-up" size={12} color={colors.primary} />
-                <Text variant="caption" color="textSecondary" style={{ marginLeft: 4 }}>
-                  {item.likesCount}
-                </Text>
+                <Text variant="caption" color="textSecondary" style={{ marginLeft: 4 }}>{item.likesCount}</Text>
               </>
             )}
           </View>
@@ -258,52 +202,34 @@ export default function FeedScreen() {
           </View>
         </View>
 
-        {/* LinkedIn-style Interactive actions row */}
         <View style={styles.actionsRow}>
-          <TouchableOpacity
-            activeOpacity={tokens.opacity.active}
-            style={styles.actionBtn}
-            onPress={() => handleLike(item._id)}
-          >
-            <Ionicons
-              name={isLiked ? "thumbs-up" : "thumbs-up-outline"}
-              size={18}
-              color={isLiked ? colors.primary : colors.textSecondary}
-            />
-            <Text variant="caption" color={isLiked ? "primary" : "textSecondary"} weight="bold" style={styles.actionText}>
-              Like
-            </Text>
+          <TouchableOpacity activeOpacity={tokens.opacity.active} style={styles.actionBtn} onPress={() => handleLike(item._id)}>
+            <Ionicons name={isLiked ? "thumbs-up" : "thumbs-up-outline"} size={isTablet ? 20 : 18} color={isLiked ? colors.primary : colors.textSecondary} />
+            <Text variant="caption" color={isLiked ? "primary" : "textSecondary"} weight="bold" style={styles.actionText}>Like</Text>
           </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={tokens.opacity.active}
-            style={styles.actionBtn}
-            onPress={() => handleOpenComments(item)}
-          >
-            <Ionicons name="chatbubble-ellipses-outline" size={17} color={colors.textSecondary} />
-            <Text variant="caption" color="textSecondary" weight="bold" style={styles.actionText}>
-              Comment
-            </Text>
+          <TouchableOpacity activeOpacity={tokens.opacity.active} style={styles.actionBtn} onPress={() => handleOpenComments(item)}>
+            <Ionicons name="chatbubble-ellipses-outline" size={isTablet ? 19 : 17} color={colors.textSecondary} />
+            <Text variant="caption" color="textSecondary" weight="bold" style={styles.actionText}>Comment</Text>
           </TouchableOpacity>
         </View>
       </Card>
     );
-  };
+  }, [posts, isTablet, colors, user]);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={["top", "left", "right"]}>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
-      
-      {/* Header section inlined directly to prevent keyboard focus loss */}
+
+      {/* Header — centered on tablet */}
       <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
-        <View style={styles.topRow}>
+        <View style={[styles.topRow, isTablet && { maxWidth: contentWidth, width: contentWidth, alignSelf: "center" }]}>
           <View style={styles.searchBarContainer}>
             <View style={[styles.searchField, { backgroundColor: colors.background, borderColor: colors.border }]}>
               <Ionicons name="search" size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
               <TextInput
                 placeholder="Search by username..."
                 placeholderTextColor={colors.placeholder}
-                style={[styles.searchInput, { color: colors.textPrimary }]}
+                style={[styles.searchInput, { color: colors.textPrimary, fontSize: isTablet ? 15 : 14 }]}
                 value={usernameFilter}
                 onChangeText={setUsernameFilter}
                 onSubmitEditing={handleApplyFilter}
@@ -318,14 +244,8 @@ export default function FeedScreen() {
               ) : null}
             </View>
           </View>
-
-          {/* Notifications Bell Button */}
-          <TouchableOpacity
-            activeOpacity={tokens.opacity.active}
-            onPress={handleOpenNotifications}
-            style={[styles.notificationsBtn]}
-          >
-            <Ionicons name="notifications" size={22} color={colors.textSecondary} />
+          <TouchableOpacity activeOpacity={tokens.opacity.active} onPress={handleOpenNotifications} style={styles.notificationsBtn}>
+            <Ionicons name="notifications" size={isTablet ? 24 : 22} color={colors.textSecondary} />
             {notifications.some((n) => !n.isRead) && (
               <View style={[styles.badgeIndicator, { backgroundColor: colors.error }]} />
             )}
@@ -334,16 +254,24 @@ export default function FeedScreen() {
       </View>
 
       {loading && posts.length === 0 ? (
-        <View style={{ padding: 12 }}>
-          <Skeleton height={180} borderRadius={8} style={{ marginBottom: 12 }} />
-          <Skeleton height={180} borderRadius={8} style={{ marginBottom: 12 }} />
+        <View style={[{ padding: 12 }, isTablet && { alignItems: "center" }]}>
+          <View style={isTablet ? { width: contentWidth } : undefined}>
+            <Skeleton height={180} borderRadius={8} style={{ marginBottom: 12 }} />
+            <Skeleton height={180} borderRadius={8} style={{ marginBottom: 12 }} />
+            <Skeleton height={180} borderRadius={8} />
+          </View>
         </View>
       ) : (
         <FlatList
           data={posts}
           renderItem={renderPost}
           keyExtractor={(item) => item._id}
-          contentContainerStyle={styles.listContainer}
+          contentContainerStyle={[
+            styles.listContainer,
+            isTablet && { alignItems: "center", paddingHorizontal: 16 },
+          ]}
+          // On tablet: wrap each item in its own centered column
+          style={styles.list}
           refreshing={refreshing}
           onRefresh={handleRefresh}
           onEndReached={handleLoadMore}
@@ -362,27 +290,18 @@ export default function FeedScreen() {
         />
       )}
 
-      {/* Discussion Modal */}
+      {/* Comments Modal */}
       <Modal visible={commentsModalVisible} animationType="slide" transparent>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "padding"}
-          style={styles.modalOverlay}
-        >
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.backdrop}
-            onPress={() => setCommentsModalVisible(false)}
-          />
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
-
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "padding"} style={isTablet ? styles.modalOverlayTablet : styles.modalOverlay}>
+          <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setCommentsModalVisible(false)} />
+          <View style={modalSheetStyle}>
+            {!isTablet && <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />}
             <View style={styles.modalHeader}>
               <Text variant="heading" weight="bold">Comments</Text>
               <TouchableOpacity onPress={() => setCommentsModalVisible(false)}>
                 <Ionicons name="close" size={22} color={colors.textPrimary} />
               </TouchableOpacity>
             </View>
-
             <View style={styles.modalBody}>
               {commentsLoading ? (
                 <ActivityIndicator size="large" color={colors.primary} style={{ margin: 32 }} />
@@ -415,8 +334,7 @@ export default function FeedScreen() {
                 />
               )}
             </View>
-
-            <View style={[styles.commentInputContainer, { borderTopColor: colors.border, backgroundColor: colors.surface, paddingBottom: 0 }]}>
+            <View style={[styles.commentInputContainer, { borderTopColor: colors.border, backgroundColor: colors.surface }]}>
               <TextInput
                 placeholder="Add a comment..."
                 placeholderTextColor={colors.placeholder}
@@ -425,13 +343,7 @@ export default function FeedScreen() {
                 onChangeText={setNewCommentText}
                 maxLength={280}
               />
-              <Button
-                title="Post"
-                onPress={handleAddComment}
-                loading={commentSubmitting}
-                disabled={!newCommentText.trim()}
-                style={styles.commentSendButton}
-              />
+              <Button title="Post" onPress={handleAddComment} loading={commentSubmitting} disabled={!newCommentText.trim()} style={styles.commentSendButton} />
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -439,20 +351,16 @@ export default function FeedScreen() {
 
       {/* Edit Post Modal */}
       <Modal visible={editModalVisible} animationType="fade" transparent>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "padding"}
-          style={styles.modalOverlay}
-        >
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "padding"} style={isTablet ? styles.modalOverlayTablet : styles.modalOverlay}>
           <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setEditModalVisible(false)} />
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, height: 260 }]}>
-            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+          <View style={[isTablet ? styles.modalContentTablet : styles.modalContent, { backgroundColor: colors.surface, height: isTablet ? undefined : 260 }]}>
+            {!isTablet && <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />}
             <View style={styles.modalHeader}>
               <Text variant="heading" weight="bold">Edit Post</Text>
               <TouchableOpacity onPress={() => setEditModalVisible(false)}>
                 <Ionicons name="close" size={22} color={colors.textPrimary} />
               </TouchableOpacity>
             </View>
-
             <TextInput
               multiline
               maxLength={500}
@@ -462,15 +370,8 @@ export default function FeedScreen() {
               value={editText}
               onChangeText={setEditText}
             />
-
             <View style={styles.editActionRow}>
-              <Button
-                title="Save Changes"
-                onPress={handleSaveEdit}
-                loading={editSubmitting}
-                disabled={!editText.trim() || editSubmitting}
-                style={{ flex: 1 }}
-              />
+              <Button title="Save Changes" onPress={handleSaveEdit} loading={editSubmitting} disabled={!editText.trim() || editSubmitting} style={{ flex: 1 }} />
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -478,22 +379,16 @@ export default function FeedScreen() {
 
       {/* Notifications Modal */}
       <Modal visible={notificationsModalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.backdrop}
-            onPress={() => setNotificationsModalVisible(false)}
-          />
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
-
+        <View style={isTablet ? styles.modalOverlayTablet : styles.modalOverlay}>
+          <TouchableOpacity activeOpacity={1} style={styles.backdrop} onPress={() => setNotificationsModalVisible(false)} />
+          <View style={[isTablet ? styles.modalContentTablet : styles.modalContent, { backgroundColor: colors.surface, paddingBottom: isTablet ? 16 : Math.max(insets.bottom, 16) }]}>
+            {!isTablet && <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />}
             <View style={styles.modalHeader}>
               <Text variant="heading" weight="bold">Notifications</Text>
               <TouchableOpacity onPress={() => setNotificationsModalVisible(false)}>
                 <Ionicons name="close" size={22} color={colors.textPrimary} />
               </TouchableOpacity>
             </View>
-
             <View style={styles.modalBody}>
               {notificationsLoading ? (
                 <ActivityIndicator size="large" color={colors.primary} style={{ margin: 32 }} />
@@ -517,11 +412,7 @@ export default function FeedScreen() {
                           <Text variant="caption" color="textDisabled" style={{ marginTop: 4 }}>{new Date(item.createdAt || "").toLocaleString()}</Text>
                         </View>
                       </TouchableOpacity>
-
-                      <TouchableOpacity
-                        onPress={() => handleDeleteNotification(item._id)}
-                        style={{ padding: 8 }}
-                      >
+                      <TouchableOpacity onPress={() => handleDeleteNotification(item._id)} style={{ padding: 8 }}>
                         <Ionicons name="trash-outline" size={18} color={colors.error} />
                       </TouchableOpacity>
                     </View>
@@ -542,9 +433,8 @@ export default function FeedScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  list: { flex: 1 },
   header: {
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -555,193 +445,52 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  searchBarContainer: {
-    flex: 1,
-    marginRight: 12,
-  },
+  searchBarContainer: { flex: 1, marginRight: 12 },
   searchField: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
     borderRadius: 4,
     paddingHorizontal: 10,
-    height: 36,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    height: "100%",
-    padding: 0,
-  },
-  notificationsBtn: {
-    padding: 4,
-    position: "relative",
-  },
-  badgeIndicator: {
-    position: "absolute",
-    top: 2,
-    right: 2,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  listContainer: {
-    padding: 8,
-  },
-  linkedinCard: {
-    marginBottom: 8,
-    padding: 12,
-    borderRadius: 8,
-  },
-  postHeader: {
-    flexDirection: "row",
-    marginBottom: 10,
-  },
-  avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: {
-    color: "#FFFFFF",
-  },
-  metaColumn: {
-    marginLeft: 12,
-    justifyContent: "center",
-    flex: 1,
-  },
-  username: {
-    fontSize: 14,
-  },
-  headline: {
-    fontSize: 12,
-    lineHeight: 16,
-    marginTop: 2,
-  },
-  postText: {
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 10,
-  },
-  countsLine: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    marginBottom: 8,
-  },
-  likeCountRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  actionsRow: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-    paddingTop: 4,
-  },
-  actionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-  },
-  actionText: {
-    marginLeft: 8,
-  },
-  emptyState: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 80,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    justifyContent: "flex-end",
-  },
-  backdrop: {
-    flex: 1,
-  },
-  modalContent: {
-    height: "65%",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
-    paddingTop: 8,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: "center",
-    marginBottom: 12,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 16,
-  },
-  modalBody: {
-    flex: 1,
-  },
-  commentItem: {
-    flexDirection: "row",
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-  },
-  commentAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-  commentContent: {
-    flex: 1,
-  },
-  emptyComments: {
-    alignItems: "center",
-    paddingVertical: 40,
-  },
-  commentInputContainer: {
-    borderTopWidth: 1,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === "ios" ? 12 : 0,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  commentInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 4,
     height: 40,
-    paddingHorizontal: 12,
-    marginRight: 10,
-    fontSize: 14,
   },
-  commentSendButton: {
-    height: 40,
-    borderRadius: 4,
-  },
-  postMenuBtn: {
-    padding: 8,
-    marginTop: -16,
-    marginRight: -8,
-  },
-  editInput: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 15,
-    height: 110,
-    textAlignVertical: "top",
-    marginBottom: 16,
-  },
-  editActionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
+  searchInput: { flex: 1, height: "100%", padding: 0 },
+  notificationsBtn: { padding: 4, position: "relative" },
+  badgeIndicator: { position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4 },
+  listContainer: { padding: 8 },
+  linkedinCard: { marginBottom: 8, padding: 12, borderRadius: 8 },
+  linkedinCardTablet: { width: 680, borderRadius: 12, padding: 16, marginBottom: 10 },
+  postHeader: { flexDirection: "row", marginBottom: 10 },
+  avatarCircle: { alignItems: "center", justifyContent: "center" },
+  avatarText: { color: "#FFFFFF" },
+  metaColumn: { marginLeft: 12, justifyContent: "center", flex: 1 },
+  username: { fontSize: 14 },
+  headline: { fontSize: 12, lineHeight: 16, marginTop: 2 },
+  postText: { marginBottom: 10 },
+  countsLine: { flexDirection: "row", justifyContent: "space-between", paddingBottom: 8, borderBottomWidth: 1, marginBottom: 8 },
+  likeCountRow: { flexDirection: "row", alignItems: "center" },
+  actionsRow: { flexDirection: "row", justifyContent: "space-around", paddingTop: 4 },
+  actionBtn: { flexDirection: "row", alignItems: "center", paddingVertical: 6, paddingHorizontal: 16 },
+  actionText: { marginLeft: 8 },
+  emptyState: { alignItems: "center", justifyContent: "center", paddingVertical: 80 },
+  // Phone modals — bottom sheet
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
+  modalContent: { height: "65%", borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, paddingTop: 8 },
+  // Tablet modals — centered card
+  modalOverlayTablet: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center" },
+  modalContentTablet: { width: 560, maxHeight: "75%", borderRadius: 16, padding: 24 },
+  backdrop: { flex: 1 },
+  sheetHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 12 },
+  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
+  modalBody: { flex: 1 },
+  commentItem: { flexDirection: "row", paddingVertical: 12, borderBottomWidth: 1 },
+  commentAvatar: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginRight: 12 },
+  commentContent: { flex: 1 },
+  emptyComments: { alignItems: "center", paddingVertical: 40 },
+  commentInputContainer: { borderTopWidth: 1, paddingTop: 12, flexDirection: "row", alignItems: "center" },
+  commentInput: { flex: 1, borderWidth: 1, borderRadius: 4, height: 40, paddingHorizontal: 12, marginRight: 10, fontSize: 14 },
+  commentSendButton: { height: 40, borderRadius: 4 },
+  postMenuBtn: { padding: 8, marginTop: -16, marginRight: -8 },
+  editInput: { borderWidth: 1, borderRadius: 8, padding: 12, fontSize: 15, height: 110, textAlignVertical: "top", marginBottom: 16 },
+  editActionRow: { flexDirection: "row", alignItems: "center" },
 });
